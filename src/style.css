@@ -87,6 +87,10 @@ body {
   opacity: 1;
 }
 
+#underwater.lava {
+  background: rgba(214, 82, 18, 0.42);
+}
+
 #bottom {
   position: fixed;
   bottom: 16px;
