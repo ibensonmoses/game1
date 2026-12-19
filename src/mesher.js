@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BLOCK, BLOCK_DEFS, ATLAS_COLS, ATLAS_ROWS } from './blocks.js';
+import { BLOCK, BLOCK_DEFS, isOpaque, ATLAS_COLS, ATLAS_ROWS } from './blocks.js';
 import { CHUNK_SIZE, CHUNK_HEIGHT, chunkKey } from './constants.js';
 
 // Face order: +X, -X, +Y, -Y, +Z, -Z.
@@ -27,11 +27,15 @@ function tileUV(tile) {
   ];
 }
 
+function isTranslucent(id) {
+  return id === BLOCK.WATER || id === BLOCK.PORTAL || id === BLOCK.END_PORTAL;
+}
+
 function faceVisible(id, nb) {
-  if (id === BLOCK.WATER) return nb === BLOCK.AIR;
-  if (nb === BLOCK.AIR) return true;
-  if (nb === BLOCK.WATER) return true;
-  return false;
+  if (isOpaque(id)) return !isOpaque(nb);
+  if (id === BLOCK.AIR) return false;
+  // Fluids and portals: draw the face unless the neighbour is the same id or an opaque solid.
+  return nb !== id && !isOpaque(nb);
 }
 
 function newBucket() {
@@ -99,7 +103,7 @@ export function buildChunkGeometry(world, chunk) {
         if (id === BLOCK.AIR) continue;
         const def = BLOCK_DEFS[id];
         if (!def) continue;
-        const bucket = id === BLOCK.WATER ? water : opaque;
+        const bucket = isTranslucent(id) ? water : opaque;
 
         for (let f = 0; f < FACES.length; f++) {
           const face = FACES[f];

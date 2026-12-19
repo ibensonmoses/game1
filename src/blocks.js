@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export const TILE_SIZE = 16;
 export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 2;
+export const ATLAS_ROWS = 3;
 
 // Tile ids inside the atlas.
 export const T = {
@@ -20,6 +20,14 @@ export const T = {
   water: 11,
   bedrock: 12,
   path: 13,
+  netherrack: 14,
+  soulSand: 15,
+  lava: 16,
+  glowstone: 17,
+  obsidian: 18,
+  portal: 19,
+  endStone: 20,
+  endPortal: 21,
 };
 
 export const BLOCK = {
@@ -36,6 +44,14 @@ export const BLOCK = {
   BRICKS: 10,
   BEDROCK: 11,
   PATH: 12,
+  NETHERRACK: 13,
+  SOUL_SAND: 14,
+  LAVA: 15,
+  GLOWSTONE: 16,
+  OBSIDIAN: 17,
+  PORTAL: 18,
+  END_STONE: 19,
+  END_PORTAL: 20,
 };
 
 export const BLOCK_DEFS = {
@@ -51,6 +67,14 @@ export const BLOCK_DEFS = {
   [BLOCK.BRICKS]: { name: 'Bricks', solid: true, opaque: true, top: T.bricks, side: T.bricks, bottom: T.bricks },
   [BLOCK.BEDROCK]: { name: 'Bedrock', solid: true, opaque: true, top: T.bedrock, side: T.bedrock, bottom: T.bedrock },
   [BLOCK.PATH]: { name: 'Dirt Path', solid: true, opaque: true, top: T.path, side: T.path, bottom: T.path },
+  [BLOCK.NETHERRACK]: { name: 'Netherrack', solid: true, opaque: true, top: T.netherrack, side: T.netherrack, bottom: T.netherrack },
+  [BLOCK.SOUL_SAND]: { name: 'Soul Sand', solid: true, opaque: true, top: T.soulSand, side: T.soulSand, bottom: T.soulSand },
+  [BLOCK.LAVA]: { name: 'Lava', solid: false, opaque: false, top: T.lava, side: T.lava, bottom: T.lava },
+  [BLOCK.GLOWSTONE]: { name: 'Glowstone', solid: true, opaque: true, top: T.glowstone, side: T.glowstone, bottom: T.glowstone },
+  [BLOCK.OBSIDIAN]: { name: 'Obsidian', solid: true, opaque: true, top: T.obsidian, side: T.obsidian, bottom: T.obsidian },
+  [BLOCK.PORTAL]: { name: 'Nether Portal', solid: false, opaque: false, top: T.portal, side: T.portal, bottom: T.portal },
+  [BLOCK.END_STONE]: { name: 'End Stone', solid: true, opaque: true, top: T.endStone, side: T.endStone, bottom: T.endStone },
+  [BLOCK.END_PORTAL]: { name: 'End Portal', solid: false, opaque: false, top: T.endPortal, side: T.endPortal, bottom: T.endPortal },
 };
 
 // The 9 blocks the player can place with the hotbar.
@@ -190,6 +214,56 @@ const TILE_PAINTERS = {
     const v = 0.88 + h2(x, y, 121) * 0.2 + h2(x >> 1, y >> 1, 122) * 0.08;
     const speck = h2(x, y, 123) < 0.1 ? 0.84 : 1;
     return col(178, 148, 96, v * speck);
+  },
+
+  [T.netherrack]: (x, y) => {
+    const v = 0.72 + h2(x, y, 131) * 0.34 + h2(x >> 1, y >> 1, 132) * 0.22;
+    const dark = h2(x, y, 133) < 0.16 ? 0.72 : 1;
+    return col(118, 42, 44, v * dark);
+  },
+
+  [T.soulSand]: (x, y) => {
+    const v = 0.78 + h2(x >> 1, y >> 1, 141) * 0.26 + h2(x, y, 142) * 0.14;
+    const face = (x + y * 3) % 9 === 0 && h2(x, y, 143) < 0.5 ? 0.62 : 1;
+    return col(86, 62, 50, v * face);
+  },
+
+  [T.lava]: (x, y) => {
+    const swirl = Math.sin(x * 0.7 + y * 0.4) * 0.5 + 0.5;
+    const hot = h2(x >> 1, y >> 1, 152) > 0.58;
+    const v = 0.85 + h2(x, y, 151) * 0.25;
+    return hot ? col(255, 196, 68, 0.92 + swirl * 0.1) : col(232, 104, 26, v * (0.82 + swirl * 0.2));
+  },
+
+  [T.glowstone]: (x, y) => {
+    const v = 0.82 + h2(x, y, 161) * 0.3;
+    const spark = h2(x >> 1, y >> 1, 162) > 0.52 ? 1.12 : 1;
+    return col(228, 188, 96, v * spark);
+  },
+
+  [T.obsidian]: (x, y) => {
+    const v = 0.7 + h2(x, y, 171) * 0.3 + h2(x >> 1, y >> 1, 172) * 0.25;
+    const glint = h2(x, y, 173) < 0.09 ? 1.85 : 1;
+    return col(34, 24, 54, v * glint);
+  },
+
+  [T.portal]: (x, y) => {
+    const swirl = Math.sin(x * 0.8 + y * 0.55 + h2(x, y, 183) * 1.6) * 0.5 + 0.5;
+    return col(152, 58, 232, 0.8 + swirl * 0.45);
+  },
+
+  [T.endStone]: (x, y) => {
+    const v = 0.88 + h2(x, y, 191) * 0.18 + h2(x >> 1, y >> 1, 192) * 0.12;
+    const speck = h2(x, y, 193) < 0.1 ? 0.86 : 1;
+    return col(222, 218, 158, v * speck);
+  },
+
+  [T.endPortal]: (x, y) => {
+    const star = h2(x, y, 203);
+    if (star > 0.9) return col(180, 255, 232, 1);
+    if (star > 0.76) return col(96, 190, 168, 0.95);
+    const ring = Math.sin(x * 0.9 + y * 0.5) * 0.12;
+    return col(16, 42, 52, 0.9 + ring);
   },
 };
 
