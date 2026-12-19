@@ -8,7 +8,7 @@ import {
   TILE_SIZE,
   ATLAS_COLS,
 } from './blocks.js';
-import { World } from './world.js';
+import { World, nearestVillage, findVillage } from './world.js';
 import { Player, raycast, EYE_HEIGHT } from './player.js';
 import { CHUNK_HEIGHT, RENDER_RADIUS, CHUNK_SIZE, DATA_RADIUS } from './constants.js';
 
@@ -37,6 +37,17 @@ const atlas = createAtlas();
 const world = new World(scene, atlas.opaqueMaterial, atlas.waterMaterial);
 const player = new Player(world, camera);
 player.findSpawn();
+
+// `?village` drops the player just east of the nearest village plaza for a quick tour.
+if (new URLSearchParams(window.location.search).has('village')) {
+  const village = nearestVillage(0, 0, 1);
+  if (village) {
+    player.position.set(village.cx + 2.5, village.base + 1.02, village.cz + 0.5);
+    player.velocity.set(0, 0, 0);
+    player.yaw = Math.PI / 2; // look west across the plaza and its well
+    player.pitch = -0.06;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // HUD: hotbar, stats, overlay
@@ -365,6 +376,8 @@ window.__voxel = {
   world,
   player,
   keys,
+  nearestVillage,
+  findVillage,
   select: selectSlot,
   breakBlock: doBreak,
   placeBlock: doPlace,

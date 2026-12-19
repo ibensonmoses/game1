@@ -2,10 +2,10 @@
 // Run with: npm test
 
 import * as THREE from 'three';
-import { World, terrainHeight } from '../src/world.js';
+import { World, terrainHeight, nearestVillage, findVillage, TREE_DENSITY, VILLAGE_RADIUS } from '../src/world.js';
 import { Player, raycast, EYE_HEIGHT } from '../src/player.js';
 import { BLOCK, isSolid } from '../src/blocks.js';
-import { CHUNK_HEIGHT, WATER_LEVEL } from '../src/constants.js';
+import { CHUNK_HEIGHT, CHUNK_SIZE, WATER_LEVEL } from '../src/constants.js';
 
 let failures = 0;
 function check(name, condition, detail = '') {
@@ -48,17 +48,20 @@ check('feels air at eye height', world.getBlock(Math.floor(spawn.x), Math.floor(
 let hasWater = false;
 let hasBedrock = false;
 let hasLeaves = false;
+let hasLogs = false;
 for (const chunk of world.chunks.values()) {
   for (let i = 0; i < chunk.blocks.length; i++) {
     const id = chunk.blocks[i];
     if (id === BLOCK.WATER) hasWater = true;
     else if (id === BLOCK.BEDROCK) hasBedrock = true;
     else if (id === BLOCK.LEAVES) hasLeaves = true;
+    else if (id === BLOCK.LOG) hasLogs = true;
   }
 }
 check('water exists in loaded terrain', hasWater);
 check('bedrock floor exists', hasBedrock);
 check('tree leaves exist', hasLeaves);
+check('oak trunks exist', hasLogs);
 check('water is not solid', !isSolid(BLOCK.WATER));
 check('leaves are solid', isSolid(BLOCK.LEAVES));
 
@@ -144,6 +147,123 @@ const flyY = player.position.y;
 for (let i = 0; i < 30; i++) player.update(1 / 60, new Set(['Space']));
 check('flying rises with Space', player.position.y > flyY + 1, `rise ${(player.position.y - flyY).toFixed(2)}`);
 player.flying = false;
+
+// --- 8. Tree density and villages -------------------------------------------
+check('tree density was thinned out', TREE_DENSITY > 0 && TREE_DENSITY <= 0.008, `density=${TREE_DENSITY}`);
+
+const village = nearestVillage(0, 0, 1);
+check('a village exists near the origin', !!village);
+if (village) {
+  const dist = Math.hypot(village.cx, village.cz);
+  check('starter village sits within sight of spawn', dist <= 70, `distance=${dist.toFixed(1)}`);
+
+  player.flying = true;
+  player.position.set(village.cx + 0.5, village.base + 14, village.cz + 0.5);
+  player.velocity.set(0, 0, 0);
+  let vIt = 0;
+  let vPrev = -1;
+  while (vIt++ < 500) {
+    world.update(player.position);
+    const sig = world.chunks.size * 1000 + world.meshCount;
+    if (sig === vPrev) break;
+    vPrev = sig;
+  }
+
+  const { cx, cz, base } = village;
+  check('village lookup finds the village', findVillage(cx, cz) === village);
+  check('village plaza is cobblestone', world.getBlock(cx, base, cz + 3) === BLOCK.COBBLE);
+  check('plaza well holds water',
+    world.getBlock(cx, base, cz) === BLOCK.WATER && world.getBlock(cx, base + 1, cz) === BLOCK.WATER);
+  check('well has a cobblestone rim', world.getBlock(cx + 1, base + 1, cz) === BLOCK.COBBLE);
+  check('well has corner posts and a brick roof',
+    world.getBlock(cx + 1, base + 2, cz + 1) === BLOCK.COBBLE && world.getBlock(cx, base + 5, cz) === BLOCK.BRICKS);
+
+  let planks = 0;
+  let logs = 0;
+  let bricks = 0;
+  let paths = 0;
+  let stray = 0;
+  let firstPlanks = null;
+  for (let dx = -18; dx <= 18; dx++) {
+    for (let dz = -18; dz <= 18; dz++) {
+      if (dx * dx + dz * dz > 18 * 18) continue;
+      const wx = cx + dx;
+      const wz = cz + dz;
+      if (world.getBlock(wx, base, wz) === BLOCK.PATH) paths++;
+      for (let y = base + 1; y <= base + 9; y++) {
+        const id = world.getBlock(wx, y, wz);
+        if (id === BLOCK.PLANKS) {
+          planks++;
+          if (!firstPlanks) firstPlanks = [wx, y, wz];
+        } else if (id === BLOCK.LOG) logs++;
+        else if (id === BLOCK.BRICKS) bricks++;
+        if (id === BLOCK.LEAVES || (y >= base + 7 && id !== BLOCK.AIR)) stray++;
+      }
+    }
+  }
+  check('village houses use planks', planks > 40, `planks=${planks}`);
+  check('village houses have log framing', logs > 8, `logs=${logs}`);
+  check('village roofs use bricks', bricks > 30, `bricks=${bricks}`);
+  check('village houses are linked by dirt paths', paths > 25, `paths=${paths}`);
+  check('no tree canopy pokes through the village', stray === 0, `blocks=${stray}`);
+
+  // Ground inside the clearing is flat, solid and clear of hills/trees.
+  let flat = true;
+  let flatDetail = '';
+  for (let a = 0; a < 16 && flat; a++) {
+    const ang = (a / 16) * Math.PI * 2;
+    for (const r of [6, 12, 20]) {
+      const x = Math.round(cx + Math.cos(ang) * r);
+      const z = Math.round(cz + Math.sin(ang) * r);
+      const top = world.getBlock(x, base, z);
+      if (!isSolid(top) || top === BLOCK.WATER || world.getBlock(x, base + 9, z) !== BLOCK.AIR) {
+        flat = false;
+        flatDetail = `r=${r} x=${x} z=${z} top=${top}`;
+        break;
+      }
+    }
+  }
+  check('village clearing is flat solid ground above water', flat, flatDetail);
+
+  const outX = cx + VILLAGE_RADIUS + 1;
+  const outH = terrainHeight(outX, cz);
+  check('terrain outside the clearing is untouched', world.getBlock(outX, outH, cz) !== BLOCK.AIR);
+
+  // Structures span chunk borders cleanly.
+  let spanned = 0;
+  for (const chunk of world.chunks.values()) {
+    const ox = chunk.cx * CHUNK_SIZE;
+    const oz = chunk.cz * CHUNK_SIZE;
+    if (ox + CHUNK_SIZE <= cx - 18 || ox >= cx + 18) continue;
+    if (oz + CHUNK_SIZE <= cz - 18 || oz >= cz + 18) continue;
+    let found = false;
+    for (let i = 0; i < chunk.blocks.length && !found; i++) {
+      const id = chunk.blocks[i];
+      if (id !== BLOCK.PLANKS && id !== BLOCK.BRICKS && id !== BLOCK.PATH && id !== BLOCK.LOG) continue;
+      if (Math.floor(i / (CHUNK_SIZE * CHUNK_SIZE)) > base) found = true;
+    }
+    if (found) spanned++;
+  }
+  check('village spans several chunks', spanned >= 2, `chunks=${spanned}`);
+
+  // Determinism: a fresh world generates the same village blocks.
+  const world2 = new World(scene, material, material);
+  const player2 = new Player(world2, camera);
+  player2.flying = true;
+  player2.position.set(cx + 0.5, base + 14, cz + 0.5);
+  let fIt = 0;
+  let fPrev = -1;
+  while (fIt++ < 500) {
+    world2.update(player2.position);
+    const sig = world2.chunks.size * 1000 + world2.meshCount;
+    if (sig === fPrev) break;
+    fPrev = sig;
+  }
+  check('village generation is deterministic',
+    !!firstPlanks &&
+    world2.getBlock(cx, base + 5, cz) === BLOCK.BRICKS &&
+    world2.getBlock(firstPlanks[0], firstPlanks[1], firstPlanks[2]) === BLOCK.PLANKS);
+}
 
 check('world height constant sane', CHUNK_HEIGHT === 48);
 
