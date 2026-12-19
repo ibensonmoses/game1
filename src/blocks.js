@@ -1,0 +1,239 @@
+import * as THREE from 'three';
+
+export const TILE_SIZE = 16;
+export const ATLAS_COLS = 8;
+export const ATLAS_ROWS = 2;
+
+// Tile ids inside the atlas.
+export const T = {
+  grassTop: 0,
+  grassSide: 1,
+  dirt: 2,
+  stone: 3,
+  cobble: 4,
+  sand: 5,
+  logSide: 6,
+  logTop: 7,
+  leaves: 8,
+  planks: 9,
+  bricks: 10,
+  water: 11,
+  bedrock: 12,
+};
+
+export const BLOCK = {
+  AIR: 0,
+  GRASS: 1,
+  DIRT: 2,
+  STONE: 3,
+  SAND: 4,
+  LOG: 5,
+  LEAVES: 6,
+  WATER: 7,
+  PLANKS: 8,
+  COBBLE: 9,
+  BRICKS: 10,
+  BEDROCK: 11,
+};
+
+export const BLOCK_DEFS = {
+  [BLOCK.GRASS]: { name: 'Grass Block', solid: true, opaque: true, top: T.grassTop, side: T.grassSide, bottom: T.dirt },
+  [BLOCK.DIRT]: { name: 'Dirt', solid: true, opaque: true, top: T.dirt, side: T.dirt, bottom: T.dirt },
+  [BLOCK.STONE]: { name: 'Stone', solid: true, opaque: true, top: T.stone, side: T.stone, bottom: T.stone },
+  [BLOCK.SAND]: { name: 'Sand', solid: true, opaque: true, top: T.sand, side: T.sand, bottom: T.sand },
+  [BLOCK.LOG]: { name: 'Oak Log', solid: true, opaque: true, top: T.logTop, side: T.logSide, bottom: T.logTop },
+  [BLOCK.LEAVES]: { name: 'Leaves', solid: true, opaque: true, top: T.leaves, side: T.leaves, bottom: T.leaves },
+  [BLOCK.WATER]: { name: 'Water', solid: false, opaque: false, top: T.water, side: T.water, bottom: T.water },
+  [BLOCK.PLANKS]: { name: 'Oak Planks', solid: true, opaque: true, top: T.planks, side: T.planks, bottom: T.planks },
+  [BLOCK.COBBLE]: { name: 'Cobblestone', solid: true, opaque: true, top: T.cobble, side: T.cobble, bottom: T.cobble },
+  [BLOCK.BRICKS]: { name: 'Bricks', solid: true, opaque: true, top: T.bricks, side: T.bricks, bottom: T.bricks },
+  [BLOCK.BEDROCK]: { name: 'Bedrock', solid: true, opaque: true, top: T.bedrock, side: T.bedrock, bottom: T.bedrock },
+};
+
+// The 9 blocks the player can place with the hotbar.
+export const HOTBAR_BLOCKS = [
+  BLOCK.GRASS,
+  BLOCK.DIRT,
+  BLOCK.STONE,
+  BLOCK.COBBLE,
+  BLOCK.SAND,
+  BLOCK.PLANKS,
+  BLOCK.LOG,
+  BLOCK.LEAVES,
+  BLOCK.BRICKS,
+];
+
+export function isSolid(id) {
+  return id !== BLOCK.AIR && BLOCK_DEFS[id] !== undefined && BLOCK_DEFS[id].solid === true;
+}
+
+export function isOpaque(id) {
+  return id !== BLOCK.AIR && BLOCK_DEFS[id] !== undefined && BLOCK_DEFS[id].opaque === true;
+}
+
+// ---------------------------------------------------------------------------
+// Procedural pixel-art textures (no external assets).
+// ---------------------------------------------------------------------------
+
+function h2(x, y, s) {
+  let v = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 362437);
+  v = Math.imul(v ^ (v >>> 13), 1274126177);
+  v ^= v >>> 16;
+  return (v >>> 0) / 4294967296;
+}
+
+const byte = (v) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+const col = (r, g, b, v = 1, a = 255) => [byte(r * v), byte(g * v), byte(b * v), a];
+
+function dirtPixel(x, y) {
+  const v = 0.86 + h2(x, y, 21) * 0.24 + h2(x >> 1, y >> 1, 22) * 0.08;
+  const d = h2(x, y, 23) < 0.08 ? 0.82 : 1;
+  return col(138, 99, 66, v * d);
+}
+
+const TILE_PAINTERS = {
+  [T.grassTop]: (x, y) => {
+    const v = 0.84 + h2(x, y, 1) * 0.26 + h2(x >> 1, y >> 1, 2) * 0.1;
+    const d = h2(x, y, 3) < 0.08 ? 0.86 : 1;
+    return col(98, 162, 58, v * d);
+  },
+
+  [T.grassSide]: (x, y) => {
+    const depth = 3 + Math.floor(h2(x, 0, 11) * 4);
+    if (y < depth) {
+      const v = 0.82 + h2(x, y, 12) * 0.22;
+      return col(90, 152, 54, v);
+    }
+    return dirtPixel(x, y);
+  },
+
+  [T.dirt]: dirtPixel,
+
+  [T.stone]: (x, y) => {
+    const v = 0.8 + h2(x, y, 31) * 0.2 + h2(x >> 1, y >> 1, 32) * 0.22;
+    const streak = h2(x >> 2, y, 33) > 0.86 ? 0.86 : 1;
+    return col(128, 128, 134, v * streak);
+  },
+
+  [T.cobble]: (x, y) => {
+    const row = y >> 2;
+    const cx = x + (row % 2) * 2;
+    const mortar = (y & 3) === 3 || (cx & 3) === 0;
+    if (mortar) {
+      return col(92, 92, 98, 0.85 + h2(x, y, 41) * 0.3);
+    }
+    const v = 0.8 + h2(cx >> 2, row, 42) * 0.28 + h2(x, y, 43) * 0.12;
+    return col(132, 132, 138, v);
+  },
+
+  [T.sand]: (x, y) => {
+    const v = 0.94 + h2(x, y, 51) * 0.14 - (h2(x, y, 52) < 0.07 ? 0.14 : 0);
+    return col(222, 206, 152, v);
+  },
+
+  [T.logSide]: (x, y) => {
+    let v = 0.76 + h2(x, 0, 61) * 0.28 + h2(x, y, 62) * 0.1;
+    if (h2(x, 0, 63) < 0.18) v *= 0.78;
+    return col(110, 80, 46, v);
+  },
+
+  [T.logTop]: (x, y) => {
+    const dx = x - 7.5;
+    const dy = y - 7.5;
+    const r = Math.hypot(dx, dy);
+    if (r > 7.1) {
+      return col(96, 68, 38, 0.8 + h2(x, y, 71) * 0.35);
+    }
+    const ring = Math.sin(r * 2.2 + h2(x, y, 72) * 1.4);
+    return col(170, 140, 94, 0.86 + ring * 0.12);
+  },
+
+  [T.leaves]: (x, y) => {
+    if (h2(x, y, 81) < 0.13) return col(22, 54, 20, 1);
+    const v = 0.72 + h2(x >> 1, y >> 1, 82) * 0.42 + h2(x, y, 83) * 0.12;
+    return col(60, 118, 46, v);
+  },
+
+  [T.planks]: (x, y) => {
+    const board = y >> 2;
+    const v = 0.9 + h2(x, board, 91) * 0.16 + h2(x >> 2, y, 92) * 0.08;
+    if ((y & 3) === 3 || x === (board * 7 + 3) % 16) {
+      return col(124, 94, 60, 1);
+    }
+    return col(178, 140, 92, v);
+  },
+
+  [T.bricks]: (x, y) => {
+    const row = y >> 2;
+    const cx = x + (row % 2) * 4;
+    const mortar = (y & 3) === 3 || (cx & 7) === 7;
+    if (mortar) return col(200, 196, 190, 0.94 + h2(x, y, 101) * 0.1);
+    const v = 0.86 + h2(cx >> 3, row, 102) * 0.22 + h2(x, y, 103) * 0.1;
+    return col(158, 74, 58, v);
+  },
+
+  [T.water]: (x, y) => {
+    const wave = Math.sin((x + y * 0.6) * 0.9) * 0.06 + Math.sin(x * 0.5 - y * 0.3) * 0.04;
+    return col(58, 132, 228, 0.95 + wave);
+  },
+
+  [T.bedrock]: (x, y) => {
+    const v = 0.55 + h2(x, y, 111) * 0.7 + h2(x >> 1, y >> 1, 112) * 0.35;
+    const dark = h2(x, y, 113) < 0.2 ? 0.8 : 1;
+    return col(64, 64, 72, v * dark);
+  },
+};
+
+export function createAtlas() {
+  const canvas = document.createElement('canvas');
+  canvas.width = ATLAS_COLS * TILE_SIZE;
+  canvas.height = ATLAS_ROWS * TILE_SIZE;
+
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  for (const key of Object.keys(TILE_PAINTERS)) {
+    const tile = Number(key);
+    const painter = TILE_PAINTERS[key];
+    const colIndex = tile % ATLAS_COLS;
+    const rowIndex = Math.floor(tile / ATLAS_COLS);
+    const img = ctx.createImageData(TILE_SIZE, TILE_SIZE);
+    for (let y = 0; y < TILE_SIZE; y++) {
+      for (let x = 0; x < TILE_SIZE; x++) {
+        const [r, g, b, a] = painter(x, y);
+        const i = (y * TILE_SIZE + x) * 4;
+        img.data[i] = r;
+        img.data[i + 1] = g;
+        img.data[i + 2] = b;
+        img.data[i + 3] = a;
+      }
+    }
+    ctx.putImageData(img, colIndex * TILE_SIZE, rowIndex * TILE_SIZE);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+
+  const opaqueMaterial = new THREE.MeshBasicMaterial({
+    map: texture,
+    vertexColors: true,
+    fog: true,
+  });
+
+  const waterMaterial = new THREE.MeshBasicMaterial({
+    map: texture,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.74,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true,
+  });
+
+  return { canvas, texture, opaqueMaterial, waterMaterial };
+}
