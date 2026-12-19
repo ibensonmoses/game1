@@ -428,6 +428,6 @@ export class MobManager {
       this.kills++;
       this.removeMob(best);
     }
-    return { mob: best, killed, health: Math.max(0, best.health) };
+    return { mob: best, killed, health: Math.max(0, best.health), distance: bestT };
   }
 }

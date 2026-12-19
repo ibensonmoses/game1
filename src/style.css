@@ -91,6 +91,91 @@ body {
   background: rgba(214, 82, 18, 0.42);
 }
 
+#clock {
+  margin-top: 4px;
+  font-weight: 700;
+  color: #ffe9a8;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+#hurt {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(190, 20, 20, 0) 42%, rgba(190, 20, 20, 0.8) 100%);
+  transition: opacity 80ms linear;
+}
+
+#toast {
+  position: fixed;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(10, 16, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 180ms ease;
+  pointer-events: none;
+  z-index: 6;
+}
+
+#toast.show {
+  opacity: 1;
+}
+
+#death {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  background: rgba(120, 10, 10, 0.55);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+  z-index: 5;
+}
+
+#death.show {
+  opacity: 1;
+}
+
+#death div {
+  font-size: 42px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+}
+
+#death span {
+  font-size: 14px;
+  color: #ffd7d7;
+}
+
+#health {
+  width: min(566px, calc(100vw - 24px));
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(10, 16, 28, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+#healthfill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #e23b3b, #ff7a5a);
+  transition: width 120ms linear;
+}
+
 #bottom {
   position: fixed;
   bottom: 16px;
@@ -270,13 +355,22 @@ body {
 
 @media (max-width: 560px) {
   .slot {
-    width: 40px;
-    height: 40px;
+    width: 34px;
+    height: 34px;
   }
 
   .slot .icon {
-    width: 30px;
-    height: 30px;
+    width: 26px;
+    height: 26px;
+  }
+
+  #hotbar {
+    gap: 2px;
+    padding: 3px;
+  }
+
+  #death div {
+    font-size: 30px;
   }
 
   .panel h1 {

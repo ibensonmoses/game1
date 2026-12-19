@@ -11,12 +11,20 @@
 
     <div id="hud">
       <div id="stats">Loading…</div>
+      <div id="clock">06:00 · Day</div>
     </div>
 
     <div id="crosshair"></div>
     <div id="underwater"></div>
+    <div id="hurt"></div>
+    <div id="death">
+      <div>You died</div>
+      <span>Respawning at spawn…</span>
+    </div>
+    <div id="toast"></div>
 
     <div id="bottom">
+      <div id="health"><div id="healthfill"></div></div>
       <div id="blockname">Grass Block</div>
       <div id="hotbar"></div>
     </div>
@@ -24,15 +32,15 @@
     <div id="overlay">
       <div class="panel">
         <h1>Minecraft <span>Web</span></h1>
-        <p class="sub">Voxel sandbox — explore the Overworld with its villages, step through the obsidian portal into the Nether, and find the End portal to reach the End.</p>
+        <p class="sub">Voxel sandbox — explore villages, travel to the Nether and the End, and survive the monsters that roam the night.</p>
         <ul class="keys">
           <li><b>W A S D</b><span>Move</span></li>
           <li><b>Space</b><span>Jump / swim up</span></li>
           <li><b>Shift</b><span>Sprint · descend while flying</span></li>
           <li><b>F</b><span>Toggle flying</span></li>
-          <li><b>Left click</b><span>Break block</span></li>
-          <li><b>Right click</b><span>Place block</span></li>
-          <li><b>1 – 9 / Wheel</b><span>Select block</span></li>
+          <li><b>Left click</b><span>Break block / hit monster</span></li>
+          <li><b>Right click</b><span>Place block · click a bed to sleep</span></li>
+          <li><b>1 – 0 / Wheel</b><span>Select block</span></li>
           <li><b>Esc</b><span>Pause</span></li>
         </ul>
         <button id="play" type="button">Click to play</button>

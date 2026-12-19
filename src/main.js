@@ -12,6 +12,50 @@ import { World, nearestVillage, findVillage, getPortalSanctuary } from './world.
 import { Player, raycast, EYE_HEIGHT } from './player.js';
 import { CHUNK_HEIGHT, RENDER_RADIUS, CHUNK_SIZE, DATA_RADIUS } from './constants.js';
 import { DIMENSION_INFO, portalTarget, dimensionArrival } from './dimensions.js';
+import { DAY_CYCLE_SECONDS, isNight, clockString, skyPalette, sleepOutcome, wrapTime } from './daynight.js';
+import { MobManager, setMobAtmosphere } from './mobs.js';
+
+// Day/night state: time of day in [0, 1). `?night` starts at dusk for a quick tour.
+let dayTime = params.has('night') ? 0.62 : 0.3;
+
+// Hostile night monsters (Overworld only).
+const mobGroup = new THREE.Group();
+scene.add(mobGroup);
+const mobs = new MobManager(mobGroup, { maxMobs: 6, spawnInterval: 1.8 });
+
+// Star field that fades in on clear Overworld nights.
+const stars = (() => {
+  const pts = new Float32Array(700 * 3);
+  let s = 20260214;
+  const rr = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = 0; i < 700; i++) {
+    const u = rr() * 2 - 1;
+    const th = rr() * Math.PI * 2;
+    const r = Math.sqrt(Math.max(0, 1 - u * u));
+    pts[i * 3] = Math.cos(th) * r * 280;
+    pts[i * 3 + 1] = Math.abs(u) * 280 + 10;
+    pts[i * 3 + 2] = Math.sin(th) * r * 280;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+  const mat = new THREE.PointsMaterial({
+    color: 0xffffff,
+    size: 1.7,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0,
+    fog: false,
+    depthWrite: false,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.visible = false;
+  points.frustumCulled = false;
+  scene.add(points);
+  return points;
+})();
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, camera
