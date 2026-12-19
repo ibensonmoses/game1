@@ -155,7 +155,7 @@ const village = nearestVillage(0, 0, 1);
 check('a village exists near the origin', !!village);
 if (village) {
   const dist = Math.hypot(village.cx, village.cz);
-  check('starter village sits within sight of spawn', dist <= 70, `distance=${dist.toFixed(1)}`);
+  check('starter village sits within sight of spawn', dist <= 75, `distance=${dist.toFixed(1)}`);
 
   player.flying = true;
   player.position.set(village.cx + 0.5, village.base + 14, village.cz + 0.5);

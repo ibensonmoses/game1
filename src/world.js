@@ -123,12 +123,20 @@ function villageSiteSuitable(cx, cz) {
   return max - min <= 5;
 }
 
-// Candidate centres for the cell that contains the origin: tried first so a village
-// usually sits within sight of the spawn point.
-const ORIGIN_CELL_CANDIDATES = [
-  [34, 34], [52, 38], [38, 54], [66, 44], [46, 68], [74, 60],
-  [60, 84], [92, 44], [44, 96], [102, 70], [78, 104], [112, 92],
-];
+// Candidate centres for the cell that contains the origin: searched nearest-first so a
+// village usually sits within sight of the spawn point. Rings start just outside the
+// village clearing so the player never wakes up inside a house.
+const ORIGIN_CELL_CANDIDATES = (() => {
+  const out = [];
+  for (let r = VILLAGE_RADIUS + 18; r <= 72; r += 7) {
+    const count = Math.max(8, Math.round((2 * Math.PI * r) / 7));
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      out.push([Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)]);
+    }
+  }
+  return out;
+})();
 
 function villageForCell(gx, gz) {
   const key = gx + ',' + gz;
