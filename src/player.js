@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import { BLOCK, isSolid } from './blocks.js';
-import { CHUNK_HEIGHT, WATER_LEVEL } from './constants.js';
-import { terrainHeight } from './world.js';
 
 export const EYE_HEIGHT = 1.62;
 
@@ -23,28 +21,16 @@ export class Player {
     this.onGround = false;
     this.flying = false;
     this.inWater = false;
+    this.inLava = false;
   }
 
   findSpawn() {
-    for (let r = 0; r < 80; r++) {
-      for (let i = -r; i <= r; i++) {
-        const candidates = r === 0
-          ? [[0, 0]]
-          : [[i, -r], [i, r], [-r, i], [r, i]];
-        for (let k = 0; k < candidates.length; k++) {
-          const x = candidates[k][0];
-          const z = candidates[k][1];
-          const h = terrainHeight(x, z);
-          if (h > WATER_LEVEL + 2) {
-            this.position.set(x + 0.5, h + 1.01, z + 0.5);
-            this.velocity.set(0, 0, 0);
-            this.onGround = false;
-            return this.position;
-          }
-        }
-      }
-    }
-    this.position.set(0.5, CHUNK_HEIGHT - 10, 0.5);
+    const sp = this.world.spawnPoint();
+    this.position.set(sp.x, sp.y, sp.z);
+    this.velocity.set(0, 0, 0);
+    this.onGround = false;
+    this.yaw = sp.yaw || 0;
+    this.pitch = sp.pitch || 0;
     return this.position;
   }
 
@@ -63,6 +49,7 @@ export class Player {
     const p = this.position;
     const feetId = this.world.getBlock(Math.floor(p.x), Math.floor(p.y + 0.1), Math.floor(p.z));
     this.inWater = feetId === BLOCK.WATER;
+    this.inLava = feetId === BLOCK.LAVA;
 
     const forwardX = -Math.sin(this.yaw);
     const forwardZ = -Math.cos(this.yaw);
@@ -84,6 +71,7 @@ export class Player {
     const sprint = keys.has('ShiftLeft');
     let speed;
     if (this.flying) speed = 11;
+    else if (this.inLava) speed = 2.2;
     else if (this.inWater) speed = 3.6;
     else if (sprint) speed = 7.2;
     else speed = 4.8;
@@ -97,6 +85,10 @@ export class Player {
       if (sprint || keys.has('ControlLeft')) vy -= 9;
       this.velocity.y = vy;
       this.onGround = false;
+    } else if (this.inLava) {
+      this.velocity.y -= 16 * dt;
+      if (keys.has('Space')) this.velocity.y = 3.2;
+      if (this.velocity.y < -2.6) this.velocity.y = -2.6;
     } else if (this.inWater) {
       this.velocity.y -= 10 * dt;
       if (keys.has('Space')) this.velocity.y = 4.4;
@@ -183,7 +175,7 @@ export function raycast(world, origin, dir, maxDist) {
 
   while (t <= maxDist) {
     const id = world.getBlock(x, y, z);
-    if (id !== BLOCK.AIR && id !== BLOCK.WATER) {
+    if (isSolid(id)) {
       return { x, y, z, id, nx, ny, nz };
     }
     if (tMaxX < tMaxY && tMaxX < tMaxZ) {

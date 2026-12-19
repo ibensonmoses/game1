@@ -12,6 +12,143 @@ import {
 import { BLOCK } from './blocks.js';
 import { fbm2, rand2 } from './noise.js';
 import { buildChunkGeometry } from './mesher.js';
+import { generateNetherChunk, generateEndChunk, dimensionArrival } from './dimensions.js';
+
+// ---------------------------------------------------------------------------
+// Portal sanctuary: the Overworld site of the Nether and End portals
+// ---------------------------------------------------------------------------
+
+export const SANCTUARY_RADIUS = 11;
+const SANCTUARY_CLEAR_HEIGHT = 13;
+
+function buildSanctuaryLayout(cx, cz, base) {
+  const cols = new Map();
+  const R2 = SANCTUARY_RADIUS * SANCTUARY_RADIUS;
+  const colFor = (dx, dz) => {
+    const key = dx + ',' + dz;
+    let col = cols.get(key);
+    if (!col) {
+      col = { dx, dz, surface: BLOCK.GRASS, blocks: new Map() };
+      cols.set(key, col);
+    }
+    return col;
+  };
+  const setSurface = (dx, dz, id) => {
+    if (dx * dx + dz * dz > R2) return;
+    colFor(dx, dz).surface = id;
+  };
+  const setBlock = (dx, dy, dz, id) => {
+    if (dx * dx + dz * dz > R2) return;
+    if (dy === 0) setSurface(dx, dz, id);
+    else colFor(dx, dz).blocks.set(dy, id);
+  };
+
+  // Dirt path runway from the Nether portal into the plaza and over to the End portal.
+  for (let dx = -8; dx <= 4; dx++) {
+    for (let dz = -1; dz <= 1; dz++) setSurface(dx, dz, BLOCK.PATH);
+  }
+  for (let dx = 5; dx <= 7; dx++) {
+    for (let dz = 1; dz <= 3; dz++) setSurface(dx, dz, BLOCK.PATH);
+  }
+
+  // Nether portal: obsidian frame in the x = cx-8..cx-5, z = cz-3 plane,
+  // with glowstone corner caps and swirling portal blocks in between.
+  const pz = -3;
+  for (let x = -8; x <= -5; x++) setBlock(x, 0, pz, BLOCK.OBSIDIAN);
+  for (let y = 1; y <= 4; y++) {
+    setBlock(-8, y, pz, BLOCK.OBSIDIAN);
+    setBlock(-5, y, pz, BLOCK.OBSIDIAN);
+  }
+  for (let x = -8; x <= -5; x++) setBlock(x, 5, pz, BLOCK.OBSIDIAN);
+  setBlock(-8, 5, pz, BLOCK.GLOWSTONE);
+  setBlock(-5, 5, pz, BLOCK.GLOWSTONE);
+  for (let x = -7; x <= -6; x++) {
+    for (let y = 1; y <= 3; y++) setBlock(x, y, pz, BLOCK.PORTAL);
+  }
+
+  // End portal: 5x5 bedrock basin centred at (6, 0) with a flush 3x3 end portal
+  // and obsidian posts topped with glowstone at the corners.
+  const ex = 6;
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      setSurface(ex + dx, dz, BLOCK.BEDROCK);
+      if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) setBlock(ex + dx, 1, dz, BLOCK.END_PORTAL);
+    }
+  }
+  for (const sx of [-2, 2]) {
+    for (const sz of [-2, 2]) {
+      for (let y = 1; y <= 3; y++) setBlock(ex + sx, y, sz, BLOCK.OBSIDIAN);
+      setBlock(ex + sx, 4, sz, BLOCK.GLOWSTONE);
+    }
+  }
+
+  return { cx, cz, base, cols };
+}
+
+function applySanctuaryToChunk(blocks, ox, oz, s) {
+  const R2 = SANCTUARY_RADIUS * SANCTUARY_RADIUS;
+  const clearTop = Math.min(CHUNK_HEIGHT - 1, s.base + SANCTUARY_CLEAR_HEIGHT);
+  for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+    const wz = oz + lz;
+    const dz = wz - s.cz;
+    if (dz * dz > R2) continue;
+    for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+      const wx = ox + lx;
+      const dx = wx - s.cx;
+      if (dx * dx + dz * dz > R2) continue;
+
+      const h = terrainHeight(wx, wz);
+      for (let y = h + 1; y < s.base; y++) blocks[idx(lx, y, lz)] = BLOCK.DIRT;
+      for (let y = s.base + 1; y <= clearTop; y++) blocks[idx(lx, y, lz)] = BLOCK.AIR;
+
+      const col = s.cols.get(dx + ',' + dz);
+      blocks[idx(lx, s.base, lz)] = col ? col.surface : BLOCK.GRASS;
+      if (col) {
+        for (const [dy, id] of col.blocks) blocks[idx(lx, s.base + dy, lz)] = id;
+      }
+    }
+  }
+}
+
+let sanctuaryCache;
+
+// Finds a flat, dry clearing near the origin that hosts the Overworld portals.
+export function getPortalSanctuary() {
+  if (sanctuaryCache !== undefined) return sanctuaryCache;
+  sanctuaryCache = null;
+  for (let r = 26; r <= 72 && !sanctuaryCache; r += 6) {
+    const steps = Math.max(8, Math.round((Math.PI * 2 * r) / 14));
+    for (let i = 0; i < steps; i++) {
+      const cx = Math.round(Math.cos((i / steps) * Math.PI * 2) * r);
+      const cz = Math.round(Math.sin((i / steps) * Math.PI * 2) * r);
+      const base = terrainHeight(cx, cz);
+      if (base <= WATER_LEVEL + 2 || base > CHUNK_HEIGHT - 14) continue;
+      let lo = base;
+      let hi = base;
+      let dry = true;
+      for (let a = 0; a < 16 && dry; a++) {
+        const ang = (a / 16) * Math.PI * 2;
+        for (const rr of [5, 8, SANCTUARY_RADIUS]) {
+          const x = Math.round(cx + Math.cos(ang) * rr);
+          const z = Math.round(cz + Math.sin(ang) * rr);
+          const h = terrainHeight(x, z);
+          if (h <= WATER_LEVEL + 1) {
+            dry = false;
+            break;
+          }
+          lo = Math.min(lo, h);
+          hi = Math.max(hi, h);
+        }
+      }
+      if (!dry || hi - lo > 4) continue;
+      const v = nearestVillage(cx, cz, 1);
+      if (v && Math.hypot(cx - v.cx, cz - v.cz) < VILLAGE_RADIUS + SANCTUARY_RADIUS + 3) continue;
+      sanctuaryCache = buildSanctuaryLayout(cx, cz, base);
+      break;
+    }
+  }
+  return sanctuaryCache;
+}
 
 const DATA_PER_FRAME = 3;
 const MESH_PER_FRAME = 3;
@@ -425,7 +562,7 @@ function stampVillages(blocks, ox, oz) {
   }
 }
 
-function generateChunkData(chunk) {
+function generateOverworldChunk(chunk) {
   const blocks = chunk.blocks;
   const ox = chunk.cx * CHUNK_SIZE;
   const oz = chunk.cz * CHUNK_SIZE;
@@ -460,6 +597,17 @@ function generateChunkData(chunk) {
 
   stampVillages(blocks, ox, oz);
 
+  const sanctuary = getPortalSanctuary();
+  if (sanctuary) {
+    const R = SANCTUARY_RADIUS;
+    if (
+      ox <= sanctuary.cx + R && ox + CHUNK_SIZE > sanctuary.cx - R &&
+      oz <= sanctuary.cz + R && oz + CHUNK_SIZE > sanctuary.cz - R
+    ) {
+      applySanctuaryToChunk(blocks, ox, oz, sanctuary);
+    }
+  }
+
   chunk.generated = true;
 }
 
@@ -468,14 +616,37 @@ function generateChunkData(chunk) {
 // ---------------------------------------------------------------------------
 
 export class World {
-  constructor(scene, opaqueMaterial, waterMaterial) {
+  constructor(scene, opaqueMaterial, waterMaterial, dimension = 'overworld') {
     this.scene = scene;
+    this.dimension = dimension;
+    this.group = new THREE.Group();
+    scene.add(this.group);
     this.opaqueMaterial = opaqueMaterial;
     this.waterMaterial = waterMaterial;
     this.chunks = new Map();
     this.queue = [];
     this.lastCx = null;
     this.lastCz = null;
+  }
+
+  // Spawn location for this dimension, as { x, y, z, yaw, pitch }.
+  spawnPoint() {
+    if (this.dimension === 'nether') return dimensionArrival('nether', 'overworld', null);
+    if (this.dimension === 'end') return dimensionArrival('end', 'overworld', null);
+    for (let r = 0; r < 80; r++) {
+      for (let i = -r; i <= r; i++) {
+        const candidates = r === 0 ? [[0, 0]] : [[i, -r], [i, r], [-r, i], [r, i]];
+        for (let k = 0; k < candidates.length; k++) {
+          const x = candidates[k][0];
+          const z = candidates[k][1];
+          const h = terrainHeight(x, z);
+          if (h > WATER_LEVEL + 2) {
+            return { x: x + 0.5, y: h + 1.01, z: z + 0.5, yaw: 0, pitch: 0 };
+          }
+        }
+      }
+    }
+    return { x: 0.5, y: CHUNK_HEIGHT - 10, z: 0.5, yaw: 0, pitch: 0 };
   }
 
   get meshCount() {
@@ -499,7 +670,9 @@ export class World {
       opaqueMesh: null,
       waterMesh: null,
     };
-    generateChunkData(chunk);
+    if (this.dimension === 'nether') generateNetherChunk(chunk);
+    else if (this.dimension === 'end') generateEndChunk(chunk);
+    else generateOverworldChunk(chunk);
     this.chunks.set(key, chunk);
     return chunk;
   }
@@ -512,7 +685,7 @@ export class World {
   }
 
   getBlock(x, y, z) {
-    if (y < 0) return BLOCK.BEDROCK;
+    if (y < 0) return this.dimension === 'end' ? BLOCK.AIR : BLOCK.BEDROCK;
     if (y >= CHUNK_HEIGHT) return BLOCK.AIR;
     const chunk = this.chunks.get(chunkKey(x >> 4, z >> 4));
     if (!chunk || !chunk.generated) return BLOCK.AIR;
@@ -565,7 +738,7 @@ export class World {
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       chunk.opaqueMesh = mesh;
-      this.scene.add(mesh);
+      this.group.add(mesh);
     }
     if (result.waterGeo) {
       const mesh = new THREE.Mesh(result.waterGeo, this.waterMaterial);
@@ -574,19 +747,19 @@ export class World {
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       chunk.waterMesh = mesh;
-      this.scene.add(mesh);
+      this.group.add(mesh);
     }
     chunk.dirty = false;
   }
 
   disposeMeshes(chunk) {
     if (chunk.opaqueMesh) {
-      this.scene.remove(chunk.opaqueMesh);
+      this.group.remove(chunk.opaqueMesh);
       chunk.opaqueMesh.geometry.dispose();
       chunk.opaqueMesh = null;
     }
     if (chunk.waterMesh) {
-      this.scene.remove(chunk.waterMesh);
+      this.group.remove(chunk.waterMesh);
       chunk.waterMesh.geometry.dispose();
       chunk.waterMesh = null;
     }

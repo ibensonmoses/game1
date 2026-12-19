@@ -8,9 +8,10 @@ import {
   TILE_SIZE,
   ATLAS_COLS,
 } from './blocks.js';
-import { World, nearestVillage, findVillage } from './world.js';
+import { World, nearestVillage, findVillage, getPortalSanctuary } from './world.js';
 import { Player, raycast, EYE_HEIGHT } from './player.js';
 import { CHUNK_HEIGHT, RENDER_RADIUS, CHUNK_SIZE, DATA_RADIUS } from './constants.js';
+import { DIMENSION_INFO, portalTarget, dimensionArrival } from './dimensions.js';
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, camera
@@ -21,25 +22,32 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 
-const SKY_COLOR = new THREE.Color(0x86c5f0);
-const WATER_FOG_COLOR = new THREE.Color(0x1a4f80);
-const FOG_NEAR = 46;
 const FOG_FAR = RENDER_RADIUS * CHUNK_SIZE - 3;
 
 const scene = new THREE.Scene();
-scene.background = SKY_COLOR.clone();
-scene.fog = new THREE.Fog(SKY_COLOR.clone(), FOG_NEAR, FOG_FAR);
+scene.background = new THREE.Color(DIMENSION_INFO.overworld.sky);
+scene.fog = new THREE.Fog(DIMENSION_INFO.overworld.sky, DIMENSION_INFO.overworld.fogNear, FOG_FAR);
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 400);
 camera.rotation.order = 'YXZ';
 
 const atlas = createAtlas();
-const world = new World(scene, atlas.opaqueMaterial, atlas.waterMaterial);
+const worlds = {
+  overworld: new World(scene, atlas.opaqueMaterial, atlas.waterMaterial, 'overworld'),
+  nether: new World(scene, atlas.opaqueMaterial, atlas.waterMaterial, 'nether'),
+  end: new World(scene, atlas.opaqueMaterial, atlas.waterMaterial, 'end'),
+};
+const params = new URLSearchParams(window.location.search);
+// `?nether` and `?end` start directly in those dimensions for a quick tour.
+let currentDimension = params.has('nether') ? 'nether' : params.has('end') ? 'end' : 'overworld';
+let world = worlds[currentDimension];
+for (const name of Object.keys(worlds)) worlds[name].group.visible = name === currentDimension;
+
 const player = new Player(world, camera);
 player.findSpawn();
 
 // `?village` drops the player just east of the nearest village plaza for a quick tour.
-if (new URLSearchParams(window.location.search).has('village')) {
+if (currentDimension === 'overworld' && params.has('village')) {
   const village = nearestVillage(0, 0, 1);
   if (village) {
     player.position.set(village.cx + 2.5, village.base + 1.02, village.cz + 0.5);
@@ -249,31 +257,92 @@ function doPlace() {
 }
 
 // ---------------------------------------------------------------------------
-// Underwater fog / tint
+// Atmosphere per dimension, portal travel
 // ---------------------------------------------------------------------------
 
-let underwater = false;
+let atmosphereKey = '';
 
-function updateUnderwater() {
-  const headX = Math.floor(camera.position.x);
-  const headY = Math.floor(camera.position.y);
-  const headZ = Math.floor(camera.position.z);
-  const isUnder = world.getBlock(headX, headY, headZ) === BLOCK.WATER;
-  if (isUnder === underwater) return;
-  underwater = isUnder;
+function applyAtmosphere() {
+  const env = DIMENSION_INFO[currentDimension];
+  const head = world.getBlock(
+    Math.floor(camera.position.x),
+    Math.floor(camera.position.y),
+    Math.floor(camera.position.z),
+  );
+  const mode = head === BLOCK.WATER ? 'water' : head === BLOCK.LAVA ? 'lava' : 'air';
+  const key = currentDimension + ':' + mode;
+  if (key === atmosphereKey) return;
+  atmosphereKey = key;
 
-  if (isUnder) {
-    scene.background = WATER_FOG_COLOR.clone();
-    scene.fog.color.copy(WATER_FOG_COLOR);
-    scene.fog.near = 0.1;
-    scene.fog.far = 16;
+  let bg;
+  let near;
+  let far;
+  if (mode === 'water') {
+    bg = env.liquidFog;
+    near = 0.1;
+    far = 16;
+  } else if (mode === 'lava') {
+    bg = 0xa63c08;
+    near = 0.1;
+    far = 7;
   } else {
-    scene.background = SKY_COLOR.clone();
-    scene.fog.color.copy(SKY_COLOR);
-    scene.fog.near = FOG_NEAR;
-    scene.fog.far = FOG_FAR;
+    bg = env.sky;
+    near = env.fogNear;
+    far = FOG_FAR * env.fogFarScale;
   }
-  underwaterEl.classList.toggle('active', isUnder);
+  scene.background.setHex(bg);
+  scene.fog.color.setHex(bg);
+  scene.fog.near = near;
+  scene.fog.far = far;
+  underwaterEl.classList.toggle('active', mode === 'water');
+  underwaterEl.classList.toggle('lava', mode === 'lava');
+}
+
+let portalCooldown = 0;
+
+// Switches the active world, hides the other dimensions and places the player at the
+// matching arrival point.
+function travelTo(target) {
+  if (!DIMENSION_INFO[target] || target === currentDimension) return false;
+  const from = currentDimension;
+  currentDimension = target;
+  world = worlds[target];
+  player.world = world;
+  for (const name of Object.keys(worlds)) worlds[name].group.visible = name === target;
+
+  const a = dimensionArrival(target, from, getPortalSanctuary()) || world.spawnPoint();
+  player.position.set(a.x, a.y, a.z);
+  player.velocity.set(0, 0, 0);
+  player.yaw = a.yaw || 0;
+  player.pitch = a.pitch || 0;
+  player.onGround = false;
+  player.flying = false;
+  player.inWater = false;
+  player.inLava = false;
+  portalCooldown = 2.5;
+  return true;
+}
+
+function checkPortals(dt) {
+  if (portalCooldown > 0) {
+    portalCooldown = Math.max(0, portalCooldown - dt);
+    return;
+  }
+  const p = player.position;
+  if (!world.isLoaded(p.x, p.z)) return;
+  const fx = Math.floor(p.x);
+  const fz = Math.floor(p.z);
+  const ids = [
+    world.getBlock(fx, Math.floor(p.y + 0.05), fz),
+    world.getBlock(fx, Math.floor(p.y + 1.5), fz),
+  ];
+  for (let i = 0; i < ids.length; i++) {
+    const target = portalTarget(currentDimension, ids[i]);
+    if (target) {
+      travelTo(target);
+      return;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -305,8 +374,8 @@ function updateHud(dt) {
   const p = player.position;
   const yawDeg = (((-player.yaw * 180) / Math.PI) % 360 + 360) % 360;
   statsEl.textContent =
-    `${fps} fps · XYZ ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} · yaw ${yawDeg.toFixed(0)}°` +
-    `${player.flying ? ' · flying' : player.inWater ? ' · swimming' : ''}` +
+    `${DIMENSION_INFO[currentDimension].label} · ${fps} fps · XYZ ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} · yaw ${yawDeg.toFixed(0)}°` +
+    `${player.flying ? ' · flying' : player.inLava ? ' · in lava' : player.inWater ? ' · swimming' : ''}` +
     ` · chunks ${world.meshCount}/${TOTAL_CHUNKS}`;
 
   if (!loadingDone) {
@@ -341,6 +410,7 @@ function frame() {
       }
     }
     player.update(dt, keys);
+    checkPortals(dt);
   }
 
   world.update(player.position);
@@ -350,7 +420,7 @@ function frame() {
   camera.rotation.x = player.pitch;
   camera.updateMatrixWorld();
 
-  updateUnderwater();
+  applyAtmosphere();
 
   const target = locked ? getTarget() : null;
   if (target) {
@@ -373,11 +443,19 @@ window.__voxel = {
   scene,
   camera,
   renderer,
-  world,
+  get world() {
+    return world;
+  },
+  worlds,
   player,
   keys,
   nearestVillage,
   findVillage,
+  getPortalSanctuary,
+  travel: travelTo,
+  get dimension() {
+    return currentDimension;
+  },
   select: selectSlot,
   breakBlock: doBreak,
   placeBlock: doPlace,
