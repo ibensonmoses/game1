@@ -112,6 +112,18 @@ const overlayEl = document.getElementById('overlay');
 const playBtn = document.getElementById('play');
 const loadingEl = document.getElementById('loading');
 const underwaterEl = document.getElementById('underwater');
+const clockEl = document.getElementById('clock');
+const healthFillEl = document.getElementById('healthfill');
+const hurtEl = document.getElementById('hurt');
+const toastEl = document.getElementById('toast');
+const deathEl = document.getElementById('death');
+
+let toastTimer = 0;
+function showToast(message) {
+  toastEl.textContent = message;
+  toastEl.classList.add('show');
+  toastTimer = 3.2;
+}
 
 let selectedIndex = 0;
 
@@ -200,7 +212,8 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code.startsWith('Digit')) {
     const n = Number(e.code.slice(5));
-    if (n >= 1 && n <= 9) selectSlot(n - 1);
+    if (n === 0) selectSlot(9);
+    else if (n >= 1 && n <= 9) selectSlot(n - 1);
   }
 });
 
@@ -227,7 +240,7 @@ document.addEventListener('mousedown', (e) => {
     breakTimer = 0.22;
   } else if (e.button === 2) {
     holdRight = true;
-    doPlace();
+    doRightClick();
     placeTimer = 0.25;
   }
 });
@@ -274,9 +287,40 @@ function getTarget() {
 
 function doBreak() {
   const target = getTarget();
+  camera.getWorldDirection(lookDir);
+  const hit = mobs.attack(camera.position, lookDir, 4.5, 7);
+  if (hit) {
+    const blockDist = target
+      ? Math.hypot(target.x + 0.5 - camera.position.x, target.y + 0.5 - camera.position.y, target.z + 0.5 - camera.position.z)
+      : Infinity;
+    if (hit.distance <= blockDist) {
+      if (hit.killed) showToast(`${hit.mob.def.name} defeated`);
+      return true;
+    }
+  }
   if (!target) return false;
   if (target.id === BLOCK.BEDROCK) return false;
   return world.setBlock(target.x, target.y, target.z, BLOCK.AIR);
+}
+
+function trySleep() {
+  const outcome = sleepOutcome({ time: dayTime, dimension: currentDimension });
+  if (!outcome.ok) {
+    showToast(outcome.message);
+    return false;
+  }
+  dayTime = outcome.morningTime;
+  mobs.clear();
+  player.health = player.maxHealth;
+  showToast(outcome.message + ' Monsters burn away at dawn.');
+  return true;
+}
+
+// Right click: click a bed to sleep, otherwise place the selected block.
+function doRightClick() {
+  const target = getTarget();
+  if (target && target.id === BLOCK.BED) return trySleep();
+  return doPlace();
 }
 
 function doPlace() {
@@ -315,9 +359,14 @@ function applyAtmosphere() {
   );
   const mode = head === BLOCK.WATER ? 'water' : head === BLOCK.LAVA ? 'lava' : 'air';
   const key = currentDimension + ':' + mode;
-  if (key === atmosphereKey) return;
-  atmosphereKey = key;
+  if (key !== atmosphereKey) {
+    atmosphereKey = key;
+    underwaterEl.classList.toggle('active', mode === 'water');
+    underwaterEl.classList.toggle('lava', mode === 'lava');
+  }
 
+  const isOverworld = currentDimension === 'overworld';
+  const palette = skyPalette(dayTime);
   let bg;
   let near;
   let far;
@@ -329,6 +378,10 @@ function applyAtmosphere() {
     bg = 0xa63c08;
     near = 0.1;
     far = 7;
+  } else if (isOverworld) {
+    bg = palette.background;
+    near = env.fogNear;
+    far = FOG_FAR * env.fogFarScale;
   } else {
     bg = env.sky;
     near = env.fogNear;
@@ -338,11 +391,23 @@ function applyAtmosphere() {
   scene.fog.color.setHex(bg);
   scene.fog.near = near;
   scene.fog.far = far;
-  underwaterEl.classList.toggle('active', mode === 'water');
-  underwaterEl.classList.toggle('lava', mode === 'lava');
+
+  // Tint blocks and monsters with the time-of-day light; other dimensions stay untinted.
+  const tint = isOverworld ? palette.tint : 0xffffff;
+  atlas.opaqueMaterial.color.setHex(tint);
+  atlas.waterMaterial.color.setHex(tint);
+  setMobAtmosphere(tint);
+
+  const showStars = isOverworld && mode === 'air' && palette.stars > 0.02;
+  stars.visible = showStars;
+  if (showStars) {
+    stars.material.opacity = palette.stars;
+    stars.position.copy(camera.position);
+  }
 }
 
 let portalCooldown = 0;
+let deathTimer = 0;
 
 // Switches the active world, hides the other dimensions and places the player at the
 // matching arrival point.
@@ -363,6 +428,7 @@ function travelTo(target) {
   player.flying = false;
   player.inWater = false;
   player.inLava = false;
+  mobs.clear();
   portalCooldown = 2.5;
   return true;
 }
@@ -420,7 +486,10 @@ function updateHud(dt) {
   statsEl.textContent =
     `${DIMENSION_INFO[currentDimension].label} · ${fps} fps · XYZ ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} · yaw ${yawDeg.toFixed(0)}°` +
     `${player.flying ? ' · flying' : player.inLava ? ' · in lava' : player.inWater ? ' · swimming' : ''}` +
-    ` · chunks ${world.meshCount}/${TOTAL_CHUNKS}`;
+    ` · chunks ${world.meshCount}/${TOTAL_CHUNKS}` +
+    `${currentDimension === 'overworld' ? ` · monsters ${mobs.count}` : ''}`;
+  clockEl.textContent = `${clockString(dayTime)} · ${isNight(dayTime) ? 'Night' : 'Day'}`;
+  healthFillEl.style.width = `${Math.max(0, Math.min(100, (player.health / player.maxHealth) * 100))}%`;
 
   if (!loadingDone) {
     const meshed = world.meshCount;
@@ -449,13 +518,45 @@ function frame() {
     if (holdRight) {
       placeTimer -= dt;
       if (placeTimer <= 0) {
-        doPlace();
+        doRightClick();
         placeTimer = 0.25;
       }
     }
     player.update(dt, keys);
     checkPortals(dt);
   }
+
+  // Time advances while playing (frozen at night in the Nether and End).
+  if (locked && !player.dead) dayTime = wrapTime(dayTime + dt / DAY_CYCLE_SECONDS);
+
+  mobs.update(dt, {
+    world,
+    player,
+    night: isNight(dayTime),
+    dimension: currentDimension,
+    playing: locked && !player.dead,
+  });
+
+  if (player.dead) {
+    deathTimer += dt;
+    deathEl.classList.add('show');
+    if (deathTimer >= 2.0) {
+      deathTimer = 0;
+      deathEl.classList.remove('show');
+      mobs.clear();
+      player.respawnAtSpawn();
+      atmosphereKey = '';
+    }
+  } else if (deathTimer !== 0) {
+    deathTimer = 0;
+    deathEl.classList.remove('show');
+  }
+
+  if (toastTimer > 0) {
+    toastTimer -= dt;
+    if (toastTimer <= 0) toastEl.classList.remove('show');
+  }
+  hurtEl.style.opacity = locked && player.hurtTime > 0 ? String(Math.min(0.6, player.hurtTime * 0.35)) : '0';
 
   world.update(player.position);
 
@@ -497,6 +598,19 @@ window.__voxel = {
   findVillage,
   getPortalSanctuary,
   travel: travelTo,
+  mobs,
+  sleep: trySleep,
+  spawnMob: (type) => mobs.trySpawn(world, player.position, type),
+  get time() {
+    return dayTime;
+  },
+  setTime(t) {
+    dayTime = wrapTime(t);
+    atmosphereKey = '';
+  },
+  get isNight() {
+    return isNight(dayTime);
+  },
   get dimension() {
     return currentDimension;
   },
