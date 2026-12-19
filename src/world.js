@@ -41,7 +41,8 @@ export function terrainHeight(wx, wz) {
 }
 
 const TREE_SEED = SEED + 9173;
-const TREE_DENSITY = 0.016;
+// Lowered from 0.016 so forests are sparser and villages have room to breathe.
+export const TREE_DENSITY = 0.006;
 
 function isTreeSite(wx, wz) {
   if (rand2(wx, wz, TREE_SEED) >= TREE_DENSITY) return false;
@@ -89,6 +90,333 @@ function stampTree(blocks, ox, oz, tx, tz, tree) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Villages
+// ---------------------------------------------------------------------------
+
+const VILLAGE_SPACING = 160; // candidate plots sit on a 160x160 world grid
+const VILLAGE_SEED = SEED + 55217;
+export const VILLAGE_RADIUS = 24; // flattened clearing radius around each village
+const VILLAGE_RADIUS2 = VILLAGE_RADIUS * VILLAGE_RADIUS;
+const VILLAGE_CLEAR_HEIGHT = 14; // blocks removed above the village ground level
+const VILLAGE_CACHE_LIMIT = 220;
+const villageCache = new Map();
+
+function villageSiteSuitable(cx, cz) {
+  const base = terrainHeight(cx, cz);
+  if (base < WATER_LEVEL + 2 || base > CHUNK_HEIGHT - 10) return false;
+  let min = base;
+  let max = base;
+  const radii = [8, 16, VILLAGE_RADIUS];
+  for (let r = 0; r < radii.length; r++) {
+    for (let a = 0; a < 12; a++) {
+      const ang = (a / 12) * Math.PI * 2 + r * 0.31;
+      const h = terrainHeight(
+        Math.round(cx + Math.cos(ang) * radii[r]),
+        Math.round(cz + Math.sin(ang) * radii[r]),
+      );
+      if (h < min) min = h;
+      if (h > max) max = h;
+    }
+  }
+  if (min < WATER_LEVEL + 1) return false;
+  return max - min <= 5;
+}
+
+// Candidate centres for the cell that contains the origin: tried first so a village
+// usually sits within sight of the spawn point.
+const ORIGIN_CELL_CANDIDATES = [
+  [34, 34], [52, 38], [38, 54], [66, 44], [46, 68], [74, 60],
+  [60, 84], [92, 44], [44, 96], [102, 70], [78, 104], [112, 92],
+];
+
+function villageForCell(gx, gz) {
+  const key = gx + ',' + gz;
+  if (villageCache.has(key)) return villageCache.get(key);
+
+  let village = null;
+  if (rand2(gx, gz, VILLAGE_SEED) < 0.9) {
+    if (gx === 0 && gz === 0) {
+      for (let i = 0; i < ORIGIN_CELL_CANDIDATES.length && !village; i++) {
+        const cx = ORIGIN_CELL_CANDIDATES[i][0];
+        const cz = ORIGIN_CELL_CANDIDATES[i][1];
+        if (villageSiteSuitable(cx, cz)) village = createVillageLayout(cx, cz, terrainHeight(cx, cz));
+      }
+    } else {
+      const inset = VILLAGE_RADIUS + 6;
+      const span = VILLAGE_SPACING - inset * 2;
+      const bx = gx * VILLAGE_SPACING + inset;
+      const bz = gz * VILLAGE_SPACING + inset;
+      for (let attempt = 0; attempt < 8 && !village; attempt++) {
+        const r1 = rand2(gx * 13 + attempt, gz * 7 - attempt, VILLAGE_SEED + 101);
+        const r2 = rand2(gz * 13 + attempt, gx * 7 - attempt, VILLAGE_SEED + 211);
+        const cx = bx + Math.floor(r1 * span);
+        const cz = bz + Math.floor(r2 * span);
+        if (villageSiteSuitable(cx, cz)) village = createVillageLayout(cx, cz, terrainHeight(cx, cz));
+      }
+    }
+  }
+
+  if (villageCache.size >= VILLAGE_CACHE_LIMIT) villageCache.clear();
+  villageCache.set(key, village);
+  return village;
+}
+
+function createVillageLayout(cx, cz, base) {
+  const cols = new Map();
+  const rv = (salt) => rand2(cx + salt * 31, cz - salt * 17, VILLAGE_SEED + 733);
+
+  const colFor = (dx, dz) => {
+    const key = dx + ',' + dz;
+    let c = cols.get(key);
+    if (!c) {
+      c = { surface: BLOCK.GRASS, blocks: new Map() };
+      cols.set(key, c);
+    }
+    return c;
+  };
+  const inRadius = (dx, dz) => dx * dx + dz * dz <= VILLAGE_RADIUS2;
+  const setSurface = (dx, dz, id) => {
+    if (inRadius(dx, dz)) colFor(dx, dz).surface = id;
+  };
+  const setBlock = (dx, dy, dz, id) => {
+    if (!inRadius(dx, dz) || base + dy >= CHUNK_HEIGHT) return;
+    if (dy <= 0) {
+      if (dy === 0) setSurface(dx, dz, id);
+      return;
+    }
+    colFor(dx, dz).blocks.set(dy, id);
+  };
+
+  // --- Plaza: cobblestone square with rounded corners around the well ---
+  for (let dx = -3; dx <= 3; dx++) {
+    for (let dz = -3; dz <= 3; dz++) {
+      if (Math.abs(dx) === 3 && Math.abs(dz) === 3) continue;
+      setSurface(dx, dz, BLOCK.COBBLE);
+    }
+  }
+
+  // --- Well: water shaft, cobble rim, corner posts and a brick roof ---
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      const centre = dx === 0 && dz === 0;
+      setSurface(dx, dz, centre ? BLOCK.WATER : BLOCK.COBBLE);
+      setBlock(dx, 1, dz, centre ? BLOCK.WATER : BLOCK.COBBLE);
+    }
+  }
+  const wellCorners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+  for (let i = 0; i < wellCorners.length; i++) {
+    const px = wellCorners[i][0];
+    const pz = wellCorners[i][1];
+    for (let dy = 2; dy <= 4; dy++) setBlock(px, dy, pz, BLOCK.COBBLE);
+  }
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) setBlock(dx, 5, dz, BLOCK.BRICKS);
+  }
+  setBlock(0, 6, 0, BLOCK.BRICKS);
+
+  // --- House builder ---
+  const styles = [
+    { wall: BLOCK.PLANKS, corner: BLOCK.LOG, roof: BLOCK.BRICKS },
+    { wall: BLOCK.COBBLE, corner: BLOCK.LOG, roof: BLOCK.PLANKS },
+    { wall: BLOCK.BRICKS, corner: BLOCK.LOG, roof: BLOCK.PLANKS },
+    { wall: BLOCK.PLANKS, corner: BLOCK.COBBLE, roof: BLOCK.BRICKS },
+  ];
+
+  const buildHouse = (x0, x1, z0, z1, doorSide, style) => {
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) setSurface(x, z, BLOCK.COBBLE);
+    }
+
+    // Walls (4 tall) with log/stone corner posts.
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) {
+        const onX = x === x0 || x === x1;
+        const onZ = z === z0 || z === z1;
+        if (!onX && !onZ) continue;
+        const corner = onX && onZ;
+        for (let dy = 1; dy <= 4; dy++) setBlock(x, dy, z, corner ? style.corner : style.wall);
+      }
+    }
+
+    // Ceiling over the interior.
+    for (let x = x0 + 1; x <= x1 - 1; x++) {
+      for (let z = z0 + 1; z <= z1 - 1; z++) setBlock(x, 4, z, BLOCK.PLANKS);
+    }
+
+    // Open windows every other block along each wall.
+    for (let x = x0 + 1; x <= x1 - 1; x++) {
+      if ((x - x0) % 2 === 0) {
+        setBlock(x, 2, z0, BLOCK.AIR);
+        setBlock(x, 2, z1, BLOCK.AIR);
+      }
+    }
+    for (let z = z0 + 1; z <= z1 - 1; z++) {
+      if ((z - z0) % 2 === 0) {
+        setBlock(x0, 2, z, BLOCK.AIR);
+        setBlock(x1, 2, z, BLOCK.AIR);
+      }
+    }
+
+    // Doorway (2 blocks tall) plus a path step outside it.
+    const midX = (x0 + x1) >> 1;
+    const midZ = (z0 + z1) >> 1;
+    let doorX = midX;
+    let doorZ = midZ;
+    let stepX = midX;
+    let stepZ = midZ;
+    if (doorSide === 'W') { doorX = x0; doorZ = midZ; stepX = x0 - 1; }
+    else if (doorSide === 'E') { doorX = x1; doorZ = midZ; stepX = x1 + 1; }
+    else if (doorSide === 'N') { doorX = midX; doorZ = z0; stepZ = z0 - 1; }
+    else { doorX = midX; doorZ = z1; stepZ = z1 + 1; }
+    setBlock(doorX, 1, doorZ, BLOCK.AIR);
+    setBlock(doorX, 2, doorZ, BLOCK.AIR);
+    setSurface(stepX, stepZ, BLOCK.PATH);
+
+    // Stepped roof: full overhang, then a ridge along the long axis.
+    for (let x = x0 - 1; x <= x1 + 1; x++) {
+      for (let z = z0 - 1; z <= z1 + 1; z++) setBlock(x, 5, z, style.roof);
+    }
+    if (x1 - x0 >= z1 - z0) {
+      for (let x = x0; x <= x1; x++) setBlock(x, 6, midZ, style.roof);
+    } else {
+      for (let z = z0; z <= z1; z++) setBlock(midX, 6, z, style.roof);
+    }
+  };
+
+  // --- Four houses around the plaza, each reached by a dirt path ---
+  const sides = ['W', 'E', 'N', 'S'];
+  for (let i = 0; i < sides.length; i++) {
+    const side = sides[i];
+    const style = styles[Math.floor(rv(10 + i) * styles.length)];
+    const width = rv(20 + i) < 0.5 ? 5 : 7;
+    const depth = rv(30 + i) < 0.5 ? 5 : 7;
+    const jitter = Math.floor(rv(40 + i) * 3) - 1;
+    const half = (width - 1) / 2;
+
+    if (side === 'W') {
+      const zc = jitter;
+      buildHouse(-9 - depth + 1, -9, zc - half, zc + half, 'E', style);
+      for (let x = -8; x <= -4; x++) for (let z = zc - 1; z <= zc + 1; z++) setSurface(x, z, BLOCK.PATH);
+    } else if (side === 'E') {
+      const zc = jitter;
+      buildHouse(9, 9 + depth - 1, zc - half, zc + half, 'W', style);
+      for (let x = 4; x <= 8; x++) for (let z = zc - 1; z <= zc + 1; z++) setSurface(x, z, BLOCK.PATH);
+    } else if (side === 'N') {
+      const xc = jitter;
+      buildHouse(xc - half, xc + half, -9 - depth + 1, -9, 'S', style);
+      for (let z = -8; z <= -4; z++) for (let x = xc - 1; x <= xc + 1; x++) setSurface(x, z, BLOCK.PATH);
+    } else {
+      const xc = jitter;
+      buildHouse(xc - half, xc + half, 9, 9 + depth - 1, 'N', style);
+      for (let z = 4; z <= 8; z++) for (let x = xc - 1; x <= xc + 1; x++) setSurface(x, z, BLOCK.PATH);
+    }
+  }
+
+  // --- Optional extra houses on the diagonals ---
+  const diagCount = Math.floor(rv(50) * 2.6); // 0, 1 or 2
+  const diagSpots = [[12, 12], [12, -12], [-12, 12], [-12, -12]];
+  const order = diagSpots
+    .map((spot, idx) => ({ spot, k: rv(60 + idx) }))
+    .sort((a, b) => a.k - b.k);
+  for (let i = 0; i < Math.min(diagCount, order.length); i++) {
+    const dx = order[i].spot[0];
+    const dz = order[i].spot[1];
+    const style = styles[Math.floor(rv(70 + i) * styles.length)];
+    buildHouse(dx - 2, dx + 2, dz - 2, dz + 2, dx > 0 ? 'W' : 'E', style);
+  }
+
+  for (const c of cols.values()) c.blocks = Array.from(c.blocks);
+  return { cx, cz, base, cols };
+}
+
+// Nearest village whose clearing contains the given world column, or null.
+export function findVillage(wx, wz) {
+  const gx0 = Math.floor((wx - VILLAGE_RADIUS) / VILLAGE_SPACING);
+  const gx1 = Math.floor((wx + VILLAGE_RADIUS) / VILLAGE_SPACING);
+  const gz0 = Math.floor((wz - VILLAGE_RADIUS) / VILLAGE_SPACING);
+  const gz1 = Math.floor((wz + VILLAGE_RADIUS) / VILLAGE_SPACING);
+  let best = null;
+  let bestD = Infinity;
+  for (let gz = gz0; gz <= gz1; gz++) {
+    for (let gx = gx0; gx <= gx1; gx++) {
+      const v = villageForCell(gx, gz);
+      if (!v) continue;
+      const d = Math.hypot(wx - v.cx, wz - v.cz);
+      if (d <= VILLAGE_RADIUS && d < bestD) {
+        best = v;
+        bestD = d;
+      }
+    }
+  }
+  return best;
+}
+
+// Closest village in the grid cells around (wx, wz), regardless of distance.
+export function nearestVillage(wx, wz, cellRadius = 1) {
+  const gx = Math.floor(wx / VILLAGE_SPACING);
+  const gz = Math.floor(wz / VILLAGE_SPACING);
+  let best = null;
+  let bestD = Infinity;
+  for (let dz = -cellRadius; dz <= cellRadius; dz++) {
+    for (let dx = -cellRadius; dx <= cellRadius; dx++) {
+      const v = villageForCell(gx + dx, gz + dz);
+      if (!v) continue;
+      const d = Math.hypot(wx - v.cx, wz - v.cz);
+      if (d < bestD) {
+        best = v;
+        bestD = d;
+      }
+    }
+  }
+  return best;
+}
+
+function applyVillageToChunk(blocks, ox, oz, village) {
+  const { cx, cz, base, cols } = village;
+  const clearTop = Math.min(CHUNK_HEIGHT - 1, base + VILLAGE_CLEAR_HEIGHT);
+
+  for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+    const wz = oz + lz;
+    const dz = wz - cz;
+    for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+      const wx = ox + lx;
+      const dx = wx - cx;
+      if (dx * dx + dz * dz > VILLAGE_RADIUS2) continue;
+
+      const column = cols.get(dx + ',' + dz);
+      const h = terrainHeight(wx, wz);
+
+      // Fill dips below the village grade, clear hills and trees above it.
+      for (let y = h + 1; y < base; y++) blocks[idx(lx, y, lz)] = BLOCK.DIRT;
+      for (let y = base + 1; y <= clearTop; y++) blocks[idx(lx, y, lz)] = BLOCK.AIR;
+      blocks[idx(lx, base, lz)] = column ? column.surface : BLOCK.GRASS;
+
+      if (column) {
+        const list = column.blocks;
+        for (let i = 0; i < list.length; i++) {
+          const y = base + list[i][0];
+          if (y >= 0 && y < CHUNK_HEIGHT) blocks[idx(lx, y, lz)] = list[i][1];
+        }
+      }
+    }
+  }
+}
+
+function stampVillages(blocks, ox, oz) {
+  const gx0 = Math.floor((ox - VILLAGE_RADIUS) / VILLAGE_SPACING);
+  const gx1 = Math.floor((ox + CHUNK_SIZE - 1 + VILLAGE_RADIUS) / VILLAGE_SPACING);
+  const gz0 = Math.floor((oz - VILLAGE_RADIUS) / VILLAGE_SPACING);
+  const gz1 = Math.floor((oz + CHUNK_SIZE - 1 + VILLAGE_RADIUS) / VILLAGE_SPACING);
+
+  for (let gz = gz0; gz <= gz1; gz++) {
+    for (let gx = gx0; gx <= gx1; gx++) {
+      const village = villageForCell(gx, gz);
+      if (village) applyVillageToChunk(blocks, ox, oz, village);
+    }
+  }
+}
+
 function generateChunkData(chunk) {
   const blocks = chunk.blocks;
   const ox = chunk.cx * CHUNK_SIZE;
@@ -121,6 +449,8 @@ function generateChunkData(chunk) {
       if (tree) stampTree(blocks, ox, oz, tx, tz, tree);
     }
   }
+
+  stampVillages(blocks, ox, oz);
 
   chunk.generated = true;
 }

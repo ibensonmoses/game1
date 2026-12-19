@@ -19,6 +19,7 @@ export const T = {
   bricks: 10,
   water: 11,
   bedrock: 12,
+  path: 13,
 };
 
 export const BLOCK = {
@@ -34,6 +35,7 @@ export const BLOCK = {
   COBBLE: 9,
   BRICKS: 10,
   BEDROCK: 11,
+  PATH: 12,
 };
 
 export const BLOCK_DEFS = {
@@ -48,6 +50,7 @@ export const BLOCK_DEFS = {
   [BLOCK.COBBLE]: { name: 'Cobblestone', solid: true, opaque: true, top: T.cobble, side: T.cobble, bottom: T.cobble },
   [BLOCK.BRICKS]: { name: 'Bricks', solid: true, opaque: true, top: T.bricks, side: T.bricks, bottom: T.bricks },
   [BLOCK.BEDROCK]: { name: 'Bedrock', solid: true, opaque: true, top: T.bedrock, side: T.bedrock, bottom: T.bedrock },
+  [BLOCK.PATH]: { name: 'Dirt Path', solid: true, opaque: true, top: T.path, side: T.path, bottom: T.path },
 };
 
 // The 9 blocks the player can place with the hotbar.
@@ -181,6 +184,12 @@ const TILE_PAINTERS = {
     const v = 0.55 + h2(x, y, 111) * 0.7 + h2(x >> 1, y >> 1, 112) * 0.35;
     const dark = h2(x, y, 113) < 0.2 ? 0.8 : 1;
     return col(64, 64, 72, v * dark);
+  },
+
+  [T.path]: (x, y) => {
+    const v = 0.88 + h2(x, y, 121) * 0.2 + h2(x >> 1, y >> 1, 122) * 0.08;
+    const speck = h2(x, y, 123) < 0.1 ? 0.84 : 1;
+    return col(178, 148, 96, v * speck);
   },
 };
 
