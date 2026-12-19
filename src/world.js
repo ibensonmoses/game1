@@ -427,6 +427,11 @@ function createVillageLayout(cx, cz, base) {
     } else {
       for (let z = z0; z <= z1; z++) setBlock(midX, 6, z, style.roof);
     }
+
+    // One bed tucked into an interior corner away from the doorway.
+    const bedX = doorSide === 'W' ? x1 - 1 : x0 + 1;
+    const bedZ = doorSide === 'N' ? z1 - 1 : z0 + 1;
+    setBlock(bedX, 1, bedZ, BLOCK.BED);
   };
 
   // --- Four houses around the plaza, each reached by a dirt path ---

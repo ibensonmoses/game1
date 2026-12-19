@@ -22,6 +22,10 @@ export class Player {
     this.flying = false;
     this.inWater = false;
     this.inLava = false;
+    this.maxHealth = 20;
+    this.health = 20;
+    this.hurtTime = 0;
+    this.dead = false;
   }
 
   findSpawn() {
@@ -34,7 +38,32 @@ export class Player {
     return this.position;
   }
 
+  damage(amount) {
+    if (this.dead || amount <= 0) return false;
+    this.health = Math.max(0, this.health - amount);
+    this.hurtTime = 3;
+    if (this.health <= 0) this.dead = true;
+    return true;
+  }
+
+  // Restores the player at the spawn point after death.
+  respawnAtSpawn() {
+    this.findSpawn();
+    this.health = this.maxHealth;
+    this.dead = false;
+    this.hurtTime = 0;
+    this.flying = false;
+    this.inWater = false;
+    this.inLava = false;
+    this.onGround = false;
+  }
+
   update(dt, keys) {
+    if (this.hurtTime > 0) this.hurtTime = Math.max(0, this.hurtTime - dt);
+    if (!this.dead && this.hurtTime === 0 && this.health < this.maxHealth) {
+      this.health = Math.min(this.maxHealth, this.health + 0.6 * dt);
+    }
+    if (this.dead) return;
     if (!this.world.isLoaded(this.position.x, this.position.z)) return;
     let remaining = Math.min(dt, 0.1);
     while (remaining > 1e-5) {

@@ -28,6 +28,8 @@ export const T = {
   portal: 19,
   endStone: 20,
   endPortal: 21,
+  bedTop: 22,
+  bedSide: 23,
 };
 
 export const BLOCK = {
@@ -52,6 +54,7 @@ export const BLOCK = {
   PORTAL: 18,
   END_STONE: 19,
   END_PORTAL: 20,
+  BED: 21,
 };
 
 export const BLOCK_DEFS = {
@@ -75,9 +78,10 @@ export const BLOCK_DEFS = {
   [BLOCK.PORTAL]: { name: 'Nether Portal', solid: false, opaque: false, top: T.portal, side: T.portal, bottom: T.portal },
   [BLOCK.END_STONE]: { name: 'End Stone', solid: true, opaque: true, top: T.endStone, side: T.endStone, bottom: T.endStone },
   [BLOCK.END_PORTAL]: { name: 'End Portal', solid: false, opaque: false, top: T.endPortal, side: T.endPortal, bottom: T.endPortal },
+  [BLOCK.BED]: { name: 'Bed', solid: true, opaque: true, top: T.bedTop, side: T.bedSide, bottom: T.planks },
 };
 
-// The 9 blocks the player can place with the hotbar.
+// The 10 blocks the player can place with the hotbar (keys 1-9 and 0).
 export const HOTBAR_BLOCKS = [
   BLOCK.GRASS,
   BLOCK.DIRT,
@@ -88,6 +92,7 @@ export const HOTBAR_BLOCKS = [
   BLOCK.LOG,
   BLOCK.LEAVES,
   BLOCK.BRICKS,
+  BLOCK.BED,
 ];
 
 export function isSolid(id) {
@@ -264,6 +269,31 @@ const TILE_PAINTERS = {
     if (star > 0.76) return col(96, 190, 168, 0.95);
     const ring = Math.sin(x * 0.9 + y * 0.5) * 0.12;
     return col(16, 42, 52, 0.9 + ring);
+  },
+
+  [T.bedTop]: (x, y) => {
+    if (y < 5) {
+      const v = 0.93 + h2(x, y, 211) * 0.08;
+      return col(236, 232, 222, v);
+    }
+    const fold = y === 5 ? 0.8 : 1;
+    const seam = x % 8 === 0 || y % 5 === 0 ? 0.84 : 1;
+    const v = 0.9 + h2(x, y, 212) * 0.16;
+    return col(178, 42, 46, v * fold * seam);
+  },
+
+  [T.bedSide]: (x, y) => {
+    if (y >= 11) {
+      const v = 0.86 + h2(x, y, 221) * 0.2;
+      return col(122, 92, 58, v);
+    }
+    if (y < 4) {
+      const v = 0.93 + h2(x, y, 222) * 0.08;
+      return col(236, 232, 222, v);
+    }
+    const fold = y === 4 ? 0.82 : 1;
+    const v = 0.88 + h2(x, y, 223) * 0.16;
+    return col(178, 42, 46, v * fold);
   },
 };
 
