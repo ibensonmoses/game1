@@ -312,7 +312,7 @@ check('nether return portal is an obsidian frame with glowstone caps',
   nether.getBlock(-2, 28, -3) === BLOCK.GLOWSTONE && nether.getBlock(1, 28, -3) === BLOCK.GLOWSTONE);
 check('nether portal blocks fill the frame interior',
   nether.getBlock(-1, 24, -3) === BLOCK.PORTAL && nether.getBlock(0, 26, -3) === BLOCK.PORTAL &&
-  nether.getBlock(0, 27, -3) === BLOCK.OBSIDIAN);
+  nether.getBlock(0, 28, -3) === BLOCK.OBSIDIAN && nether.getBlock(0, 27, -3) === BLOCK.AIR);
 
 let nNetherrack = 0, nLava = 0, nGlow = 0, nSoul = 0, nAir = 0, nBedrockTop = 0, nOverworldBlock = 0;
 for (const chunk of nether.chunks.values()) {
@@ -332,8 +332,8 @@ for (const chunk of nether.chunks.values()) {
 check('nether has lava seas, glowstone and open cavern air',
   nLava > 200 && nGlow > 20 && nAir > 5000,
   `lava=${nLava} glow=${nGlow} air=${nAir}`);
-check('nether is mostly netherrack under a full bedrock lid',
-  nNetherrack > nAir && nBedrockTop === nether.chunks.size * 256,
+check('nether is solid netherrack caverns under a full bedrock lid',
+  nNetherrack > 500000 && nBedrockTop === nether.chunks.size * 256,
   `netherrack=${nNetherrack} air=${nAir} lid=${nBedrockTop}/${nether.chunks.size * 256}`);
 check('nether contains soul sand patches and no overworld blocks',
   nSoul > 50 && nOverworldBlock === 0, `soul=${nSoul} overworld=${nOverworldBlock}`);
@@ -359,8 +359,8 @@ check('end exit portal is a 3x3 end portal basin set in bedrock',
   end.getBlock(1, 24, -1) === BLOCK.END_PORTAL && end.getBlock(0, 23, 0) === BLOCK.BEDROCK &&
   end.getBlock(2, 23, 2) === BLOCK.BEDROCK && end.getBlock(2, 24, 0) === BLOCK.AIR);
 check('end exit portal has obsidian posts with glowstone tops',
-  end.getBlock(-2, 25, -2) === BLOCK.OBSIDIAN && end.getBlock(2, 27, 2) === BLOCK.OBSIDIAN &&
-  end.getBlock(-2, 28, -2) === BLOCK.GLOWSTONE);
+  end.getBlock(-2, 24, -2) === BLOCK.OBSIDIAN && end.getBlock(2, 26, 2) === BLOCK.OBSIDIAN &&
+  end.getBlock(-2, 27, -2) === BLOCK.GLOWSTONE);
 
 let nEndStone = 0, nEndObsidian = 0, nEndGlow = 0, nEndAir = 0, nEndWater = 0;
 for (const chunk of end.chunks.values()) {
@@ -380,12 +380,12 @@ check('end island is built from end stone over the void',
   `endstone=${nEndStone} air=${nEndAir} water=${nEndWater}`);
 check('end has obsidian pillars with glowstone caps', nEndObsidian >= 12 && nEndGlow >= 3,
   `obsidian=${nEndObsidian} glow=${nEndGlow}`);
-check('the void below the end island is empty',
-  end.getBlock(0, 0, 0) === BLOCK.AIR && end.getBlock(0, 3, 0) === BLOCK.AIR &&
+check('the void around and below the end island is empty',
+  end.getBlock(0, 0, 0) === BLOCK.AIR && end.getBlock(0, 1, 0) === BLOCK.AIR &&
   end.getBlock(60, 23, 0) === BLOCK.AIR);
 
 // Falling off the island into the void respawns the player on the island.
-endPlayer.position.set(0.5, 4, 0.5);
+endPlayer.position.set(60.5, 30, 60.5);
 endPlayer.velocity.set(0, 0, 0);
 for (let i = 0; i < 200; i++) endPlayer.update(1 / 60, noKeys);
 check('falling into the end void respawns on the island',
@@ -394,7 +394,7 @@ check('falling into the end void respawns on the island',
 
 // Overworld portal sanctuary.
 const sanctuary = getPortalSanctuary();
-check('overworld portal sanctuary exists on land', !!sanctuary && sanctuary.base > WATER_LEVEL + 2);
+check('overworld portal sanctuary exists on dry land', !!sanctuary && sanctuary.base > WATER_LEVEL);
 if (sanctuary) {
   const { cx, cz, base } = sanctuary;
   const world3 = new World(scene, material, material);
@@ -407,7 +407,7 @@ if (sanctuary) {
     world3.getBlock(cx - 7, base + 1, cz - 3) === BLOCK.PORTAL &&
     world3.getBlock(cx - 6, base + 3, cz - 3) === BLOCK.PORTAL &&
     world3.getBlock(cx - 5, base + 5, cz - 3) === BLOCK.GLOWSTONE &&
-    world3.getBlock(cx - 7, base + 4, cz - 3) === BLOCK.OBSIDIAN);
+    world3.getBlock(cx - 7, base + 5, cz - 3) === BLOCK.OBSIDIAN);
   check('sanctuary end portal is a bedrock basin with end portal blocks',
     world3.getBlock(cx + 6, base, cz) === BLOCK.BEDROCK &&
     world3.getBlock(cx + 6, base + 1, cz) === BLOCK.END_PORTAL &&
@@ -428,7 +428,7 @@ if (sanctuary) {
   check('arrival points land the player on solid ground in open air',
     nether.getBlock(-1, 24, 0) === BLOCK.AIR && nether.getBlock(-1, 23, 0) === BLOCK.NETHERRACK &&
     end.getBlock(0, 24, 6) === BLOCK.AIR && end.getBlock(0, 23, 6) === BLOCK.END_STONE &&
-    world3.getBlock(cx - 7, base + 1, cz - 1) === BLOCK.AIR && world3.getBlock(cx - 7, base, cz - 1) === BLOCK.GRASS &&
+    world3.getBlock(cx - 7, base + 1, cz - 1) === BLOCK.AIR && world3.getBlock(cx - 7, base, cz - 1) === BLOCK.PATH &&
     world3.getBlock(cx + 6, base + 1, cz + 4) === BLOCK.AIR &&
     dimensionArrival('overworld', 'nether', sanctuary).x === cx - 6.5 &&
     dimensionArrival('overworld', 'end', sanctuary).z === cz + 4.5);

@@ -116,13 +116,13 @@ let sanctuaryCache;
 export function getPortalSanctuary() {
   if (sanctuaryCache !== undefined) return sanctuaryCache;
   sanctuaryCache = null;
-  for (let r = 26; r <= 72 && !sanctuaryCache; r += 6) {
+  for (let r = 26; r <= 110 && !sanctuaryCache; r += 6) {
     const steps = Math.max(8, Math.round((Math.PI * 2 * r) / 14));
     for (let i = 0; i < steps; i++) {
       const cx = Math.round(Math.cos((i / steps) * Math.PI * 2) * r);
       const cz = Math.round(Math.sin((i / steps) * Math.PI * 2) * r);
       const base = terrainHeight(cx, cz);
-      if (base <= WATER_LEVEL + 2 || base > CHUNK_HEIGHT - 14) continue;
+      if (base <= WATER_LEVEL + 1 || base > CHUNK_HEIGHT - 14) continue;
       let lo = base;
       let hi = base;
       let dry = true;
@@ -132,7 +132,7 @@ export function getPortalSanctuary() {
           const x = Math.round(cx + Math.cos(ang) * rr);
           const z = Math.round(cz + Math.sin(ang) * rr);
           const h = terrainHeight(x, z);
-          if (h <= WATER_LEVEL + 1) {
+          if (h <= WATER_LEVEL) {
             dry = false;
             break;
           }

@@ -14,7 +14,11 @@ export const DIMENSION_INFO = {
 
 // Which dimension a portal block leads to from the given dimension (null = no travel).
 export function portalTarget(dimension, blockId) {
-  if (blockId === BLOCK.PORTAL) return dimension === 'overworld' ? 'nether' : 'overworld';
+  if (blockId === BLOCK.PORTAL) {
+    if (dimension === 'overworld') return 'nether';
+    if (dimension === 'nether') return 'overworld';
+    return null;
+  }
   if (blockId === BLOCK.END_PORTAL) return dimension === 'end' ? 'overworld' : 'end';
   return null;
 }
