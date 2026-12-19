@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b1220" />
+    <title>Minecraft Web — Voxel Sandbox</title>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud">
+      <div id="stats">Loading…</div>
+    </div>
+
+    <div id="crosshair"></div>
+    <div id="underwater"></div>
+
+    <div id="bottom">
+      <div id="blockname">Grass Block</div>
+      <div id="hotbar"></div>
+    </div>
+
+    <div id="overlay">
+      <div class="panel">
+        <h1>Minecraft <span>Web</span></h1>
+        <p class="sub">Voxel sandbox — dig, build and explore an endless block world.</p>
+        <ul class="keys">
+          <li><b>W A S D</b><span>Move</span></li>
+          <li><b>Space</b><span>Jump / swim up</span></li>
+          <li><b>Shift</b><span>Sprint · descend while flying</span></li>
+          <li><b>F</b><span>Toggle flying</span></li>
+          <li><b>Left click</b><span>Break block</span></li>
+          <li><b>Right click</b><span>Place block</span></li>
+          <li><b>1 – 9 / Wheel</b><span>Select block</span></li>
+          <li><b>Esc</b><span>Pause</span></li>
+        </ul>
+        <button id="play" type="button">Click to play</button>
+        <p id="loading" class="loading">Generating terrain…</p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
