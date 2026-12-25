@@ -1,6 +1,6 @@
 // Day/night cycle: pure time-of-day logic, clock formatting and sky palette.
 
-export const DAY_CYCLE_SECONDS = 240; // full 24-hour cycle (2 min day + 2 min night)
+export const DAY_CYCLE_SECONDS = 20; // full 24-hour cycle (2 min day + 2 min night)
 export const MORNING_TIME = 0.02; // time skipped to after sleeping
 
 // Wraps any time into [0, 1).
