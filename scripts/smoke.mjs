@@ -4,7 +4,9 @@
 import * as THREE from 'three';
 import { World, terrainHeight, nearestVillage, findVillage, getPortalSanctuary, TREE_DENSITY, VILLAGE_RADIUS } from '../src/world.js';
 import { Player, raycast, EYE_HEIGHT } from '../src/player.js';
-import { BLOCK, isSolid } from '../src/blocks.js';
+import { BLOCK, BLOCK_DEFS, HOTBAR_BLOCKS, isSolid } from '../src/blocks.js';
+import { DAY_CYCLE_SECONDS, MORNING_TIME, clockString, isNight, lightLevel, skyPalette, sleepOutcome, wrapTime } from '../src/daynight.js';
+import { MobManager, MOB_TYPES, HOSTILE_TYPES } from '../src/mobs.js';
 import { CHUNK_HEIGHT, CHUNK_SIZE, WATER_LEVEL } from '../src/constants.js';
 import { generateNetherChunk, generateEndChunk, portalTarget, dimensionArrival, DIMENSION_INFO, NETHER_SPAWN_Y, END_SPAWN_Y } from '../src/dimensions.js';
 
@@ -435,6 +437,173 @@ if (sanctuary) {
 }
 
 check('world height constant sane', CHUNK_HEIGHT === 48);
+
+// --- 10. Day/night cycle ------------------------------------------------------
+check('clock formats the time of day',
+  clockString(0) === '06:00' && clockString(0.25) === '12:00' && clockString(0.5) === '18:00' && clockString(0.75) === '00:00',
+  `${clockString(0)} ${clockString(0.25)} ${clockString(0.5)} ${clockString(0.75)}`);
+check('night runs from sunset to sunrise',
+  !isNight(0.1) && !isNight(0.49) && isNight(0.5) && isNight(0.8) && isNight(0.99) && !isNight(0.0));
+check('time wraps around the 24h cycle', wrapTime(-0.1) > 0.89 && wrapTime(1.25) === 0.25 && DAY_CYCLE_SECONDS > 0);
+check('lighting is bright at noon and dark at midnight',
+  lightLevel(0.25) > 0.95 && lightLevel(0.75) < 0.35 && lightLevel(0.26) > lightLevel(0.75),
+  `noon=${lightLevel(0.25)} midnight=${lightLevel(0.75)}`);
+const dayPal = skyPalette(0.25);
+const nightPal = skyPalette(0.75);
+check('sky palette changes from day to night and reveals stars',
+  dayPal.background !== nightPal.background && dayPal.tint !== nightPal.tint && dayPal.stars === 0 && nightPal.stars > 0.5,
+  `header=${JSON.stringify({ day: dayPal, night: nightPal })}`);
+check('sleep is only allowed in the Overworld at night',
+  sleepOutcome({ time: 0.25, dimension: 'overworld' }).ok === false &&
+  sleepOutcome({ time: 0.75, dimension: 'nether' }).ok === false &&
+  sleepOutcome({ time: 0.75, dimension: 'overworld' }).ok === true &&
+  sleepOutcome({ time: 0.75, dimension: 'overworld' }).morningTime === MORNING_TIME &&
+  !isNight(MORNING_TIME));
+
+// --- 11. Beds -----------------------------------------------------------------
+check('bed block is defined, solid and on the 10-slot hotbar',
+  !!BLOCK_DEFS[BLOCK.BED] && BLOCK_DEFS[BLOCK.BED].name === 'Bed' && isSolid(BLOCK.BED) &&
+  HOTBAR_BLOCKS.includes(BLOCK.BED) && HOTBAR_BLOCKS.length === 10,
+  `hotbar=${HOTBAR_BLOCKS.length} name=${BLOCK_DEFS[BLOCK.BED] && BLOCK_DEFS[BLOCK.BED].name}`);
+if (village) {
+  const { cx, cz, base } = village;
+  let beds = 0;
+  for (let dx = -18; dx <= 18; dx++) {
+    for (let dz = -18; dz <= 18; dz++) {
+      if (dx * dx + dz * dz > 18 * 18) continue;
+      for (let y = base + 1; y <= base + 3; y++) {
+        if (world.getBlock(cx + dx, y, cz + dz) === BLOCK.BED) beds++;
+      }
+    }
+  }
+  check('village houses contain beds', beds >= 4, `beds=${beds}`);
+}
+
+// --- 12. Hostile monsters -----------------------------------------------------
+check('monster roster includes zombies, skeletons, spiders and creepers',
+  HOSTILE_TYPES.length === 4 && ['zombie', 'skeleton', 'spider', 'creeper'].every((t) => !!MOB_TYPES[t]),
+  HOSTILE_TYPES.join(','));
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+// Choose a standable plaza strip so chasing mobs have open ground.
+function findPlazaRun(w, cx, cz, base, len = 4) {
+  for (let r = 2; r <= 12; r++) {
+    for (let a = 0; a < 32; a++) {
+      const ang = (a / 32) * Math.PI * 2;
+      const x = Math.floor(cx + Math.cos(ang) * r);
+      const z = Math.floor(cz + Math.sin(ang) * r);
+      let ok = true;
+      for (let k = 0; k < len; k++) {
+        if (!isSolid(w.getBlock(x + k, base, z)) || w.getBlock(x + k, base + 1, z) !== BLOCK.AIR || w.getBlock(x + k, base + 2, z) !== BLOCK.AIR) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return { x, z };
+    }
+  }
+  return null;
+}
+
+if (village) {
+  const { cx, cz, base } = village;
+  const mobGroup = new THREE.Group();
+  const mobs = new MobManager(mobGroup, { maxMobs: 3, spawnInterval: 0.4, rng: rng(7) });
+  const mobPlayer = new Player(world, camera);
+  mobPlayer.position.set(cx + 2.5, base + 1.02, cz + 0.5);
+  mobPlayer.velocity.set(0, 0, 0);
+
+  mobs.update(0.1, { world, player: mobPlayer, night: true, dimension: 'overworld', playing: true });
+  check('monsters spawn in the Overworld at night',
+    mobs.count >= 1 && mobs.mobs.every((m) => !!MOB_TYPES[m.type]),
+    `count=${mobs.count} types=${mobs.mobs.map((m) => m.type).join(',')}`);
+
+  mobs.update(0.1, { world, player: mobPlayer, night: false, dimension: 'overworld', playing: true });
+  check('monsters despawn at dawn', mobs.count === 0 && mobGroup.children.length === 0, `count=${mobs.count}`);
+
+  const netherMobs = new MobManager(new THREE.Group(), { rng: rng(11) });
+  netherMobs.update(1.5, { world, player: mobPlayer, night: true, dimension: 'nether', playing: true });
+  check('monsters do not spawn in the Nether', netherMobs.count === 0);
+
+  const run = findPlazaRun(world, cx, cz, base, 4);
+  check('found open plaza ground for monster AI checks', !!run);
+  if (run) {
+    const pz = new Player(world, camera);
+    pz.position.set(run.x + 0.5, base + 1.02, run.z + 0.5);
+    pz.velocity.set(0, 0, 0);
+
+    mobs.clear();
+    mobs.maxMobs = 1;
+    mobs.nightStarted = true;
+    mobs.spawnTimer = 999;
+    const zombie = mobs.spawn('zombie', run.x + 3.5, base + 1.02, run.z + 0.5);
+    check('zombies spawn with full health', !!zombie && zombie.health === MOB_TYPES.zombie.hp);
+
+    const startX = zombie.position.x;
+    const before = pz.health;
+    for (let i = 0; i < 600 && pz.health >= before; i++) {
+      mobs.update(1 / 60, { world, player: pz, night: true, dimension: 'overworld', playing: true });
+    }
+    check('zombies chase the player', zombie.position.x < startX - 0.5, `x=${zombie.position.x.toFixed(2)} start=${startX}`);
+    check('zombies damage the player in melee', pz.health < before, `health=${pz.health}`);
+
+    const origin = new THREE.Vector3(pz.position.x, pz.position.y + EYE_HEIGHT, pz.position.z);
+    const center = new THREE.Vector3(zombie.position.x, zombie.position.y + 0.9, zombie.position.z);
+    const toMob = center.clone().sub(origin);
+    const hpBefore = zombie.health;
+    const hit = mobs.attack(origin, toMob.clone().normalize(), toMob.length() + 1, 7);
+    check('player attacks damage monsters',
+      !!hit && hit.mob === zombie && zombie.health === hpBefore - 7 && zombie.hurtTime > 0,
+      `health=${zombie.health} hit=${JSON.stringify(hit && { health: hit.health, killed: hit.killed })}`);
+
+    let killed = false;
+    for (let i = 0; i < 3 && !killed; i++) {
+      const c2 = new THREE.Vector3(zombie.position.x, zombie.position.y + 0.9, zombie.position.z);
+      const d2 = c2.sub(origin);
+      const res = mobs.attack(origin, d2.normalize(), d2.length() + 1, 7);
+      if (res && res.killed) killed = true;
+    }
+    check('monsters die when health runs out and drop from the world',
+      killed && !mobs.mobs.includes(zombie) && mobs.kills === 1 && !mobGroup.children.includes(zombie.mesh),
+      `kills=${mobs.kills} left=${mobs.count}`);
+
+    pz.health = pz.maxHealth;
+    pz.dead = false;
+    const creeper = mobs.spawn('creeper', run.x + 1.5, base + 1.02, run.z + 0.5);
+    for (let i = 0; i < 200 && creeper && !creeper.exploded; i++) {
+      mobs.update(1 / 60, { world, player: pz, night: true, dimension: 'overworld', playing: true });
+    }
+    check('creepers explode after damaging the player and are removed',
+      !!creeper && creeper.exploded === true && pz.health < pz.maxHealth && !mobs.mobs.includes(creeper),
+      `exploded=${creeper && creeper.exploded} hp=${pz.health} left=${mobs.count}`);
+
+    mobs.spawn('spider', run.x + 0.5, base + 1.02, run.z + 0.5);
+    const morning = sleepOutcome({ time: 0.75, dimension: 'overworld' }).morningTime;
+    mobs.update(0.1, { world, player: pz, night: isNight(morning), dimension: 'overworld', playing: true });
+    check('sleeping until morning clears all monsters', mobs.count === 0 && !isNight(morning));
+  }
+}
+
+// --- 13. Player health --------------------------------------------------------
+const hp = new Player(world, camera);
+hp.findSpawn();
+check('player starts at full health', hp.health === 20 && hp.maxHealth === 20 && !hp.dead);
+check('damage reduces health and starts healing delay', hp.damage(5) && hp.health === 15 && hp.hurtTime > 0);
+for (let i = 0; i < 600; i++) hp.update(1 / 60, new Set());
+check('health regenerates once out of danger', hp.health > 15 && hp.health <= hp.maxHealth, `health=${hp.health}`);
+hp.damage(100);
+check('lethal damage kills the player', hp.health === 0 && hp.dead === true);
+hp.respawnAtSpawn();
+check('respawn restores full health at the spawn point',
+  hp.health === hp.maxHealth && !hp.dead && hp.position.distanceTo(spawn) < 1,
+  `health=${hp.health} dist=${hp.position.distanceTo(spawn).toFixed(2)}`);
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed.`);
