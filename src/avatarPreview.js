@@ -72,7 +72,7 @@ export class AvatarPreview {
     this.camera.updateProjectionMatrix();
   }
 
-  render(now) {
+  render(now = performance.now()) {
     if (!this.ok || !this.model) return;
     this.resize();
     const seconds = now / 1000;
