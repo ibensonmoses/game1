@@ -100,13 +100,14 @@ tracker.cancelPending();
 tracker.press(60000 + 10);
 const afterCancel = tracker.press(60000 + 20);
 check('cancelPending resets the combo', tracker.active === false && afterCancel.presses === 2);
-check('close clears active view and pending count', () => {
+const closeCleared = (() => {
   tracker.press(70000);
   tracker.press(70010);
   tracker.press(70020);
   const was = tracker.close();
   return was === true && !tracker.active && tracker.count === 0;
 })();
+check('close clears active view and pending count', closeCleared);
 
 // --- Avatar models ----------------------------------------------------------
 const models = COSTUMES.map((c) => createAvatarModel(c.id));
