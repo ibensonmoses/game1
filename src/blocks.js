@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export const TILE_SIZE = 16;
 export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 3;
+export const ATLAS_ROWS = 4;
 
 // Tile ids inside the atlas.
 export const T = {
@@ -30,6 +30,8 @@ export const T = {
   endPortal: 21,
   bedTop: 22,
   bedSide: 23,
+  craftingTableTop: 24,
+  craftingTableSide: 25,
 };
 
 export const BLOCK = {
@@ -55,6 +57,7 @@ export const BLOCK = {
   END_STONE: 19,
   END_PORTAL: 20,
   BED: 21,
+  CRAFTING_TABLE: 22,
 };
 
 export const BLOCK_DEFS = {
@@ -79,21 +82,8 @@ export const BLOCK_DEFS = {
   [BLOCK.END_STONE]: { name: 'End Stone', solid: true, opaque: true, top: T.endStone, side: T.endStone, bottom: T.endStone },
   [BLOCK.END_PORTAL]: { name: 'End Portal', solid: false, opaque: false, top: T.endPortal, side: T.endPortal, bottom: T.endPortal },
   [BLOCK.BED]: { name: 'Bed', solid: true, opaque: true, top: T.bedTop, side: T.bedSide, bottom: T.planks },
+  [BLOCK.CRAFTING_TABLE]: { name: 'Crafting Table', solid: true, opaque: true, top: T.craftingTableTop, side: T.craftingTableSide, bottom: T.planks },
 };
-
-// The 10 blocks the player can place with the hotbar (keys 1-9 and 0).
-export const HOTBAR_BLOCKS = [
-  BLOCK.GRASS,
-  BLOCK.DIRT,
-  BLOCK.STONE,
-  BLOCK.COBBLE,
-  BLOCK.SAND,
-  BLOCK.PLANKS,
-  BLOCK.LOG,
-  BLOCK.LEAVES,
-  BLOCK.BRICKS,
-  BLOCK.BED,
-];
 
 export function isSolid(id) {
   return id !== BLOCK.AIR && BLOCK_DEFS[id] !== undefined && BLOCK_DEFS[id].solid === true;
@@ -294,6 +284,27 @@ const TILE_PAINTERS = {
     const fold = y === 4 ? 0.82 : 1;
     const v = 0.88 + h2(x, y, 223) * 0.16;
     return col(178, 42, 46, v * fold);
+  },
+
+  [T.craftingTableTop]: (x, y) => {
+    const border = x === 0 || y === 0 || x === 15 || y === 15;
+    if (border) return col(112, 82, 50, 0.92 + h2(x, y, 231) * 0.14);
+    const gridLine = x === 5 || x === 10 || y === 5 || y === 10;
+    if (gridLine) return col(122, 90, 56, 1);
+    const v = 0.9 + h2(x >> 1, y >> 1, 232) * 0.18;
+    return col(186, 144, 94, v);
+  },
+
+  [T.craftingTableSide]: (x, y) => {
+    if (y < 4) return col(158, 120, 78, 0.94 + h2(x, y, 241) * 0.12);
+    const board = y >> 2;
+    const seam = (y & 3) === 3 || x === 15;
+    const v = 0.86 + h2(x, board, 242) * 0.16;
+    if (seam) return col(118, 88, 54, 1);
+    // Dark tool silhouettes hanging on the side of the table.
+    if (x >= 3 && x <= 5 && y >= 5 && y <= 11) return col(74, 74, 80, v);
+    if (y >= 7 && y <= 9 && x >= 8 && x <= 13) return col(96, 72, 48, v);
+    return col(172, 134, 88, v);
   },
 };
 
