@@ -444,7 +444,8 @@ check('clock formats the time of day',
   `${clockString(0)} ${clockString(0.25)} ${clockString(0.5)} ${clockString(0.75)}`);
 check('night runs from sunset to sunrise',
   !isNight(0.1) && !isNight(0.49) && isNight(0.5) && isNight(0.8) && isNight(0.99) && !isNight(0.0));
-check('time wraps around the 24h cycle', wrapTime(-0.1) > 0.89 && wrapTime(1.25) === 0.25 && DAY_CYCLE_SECONDS > 0);
+check('time wraps around the 24h cycle', wrapTime(-0.1) > 0.89 && wrapTime(1.25) === 0.25 && DAY_CYCLE_SECONDS === 20 * 60,
+  `DAY_CYCLE_SECONDS=${DAY_CYCLE_SECONDS}`);
 check('lighting is bright at noon and dark at midnight',
   lightLevel(0.25) > 0.95 && lightLevel(0.75) < 0.35 && lightLevel(0.26) > lightLevel(0.75),
   `noon=${lightLevel(0.25)} midnight=${lightLevel(0.75)}`);
