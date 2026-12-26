@@ -673,22 +673,32 @@ invCraft.craft[0] = { id: BLOCK.PLANKS, count: 1 };
 invCraft.craft[1] = { id: BLOCK.PLANKS, count: 1 };
 invCraft.craft[2] = { id: BLOCK.PLANKS, count: 1 };
 invCraft.craft[3] = { id: BLOCK.PLANKS, count: 1 };
-cursor = craftOutput(invCraft, { id: ITEM.STICK, count: 2 });
-check('crafting a table keeps other carried items on the cursor',
+const blocked = craftOutput(invCraft, { id: ITEM.STICK, count: 2 });
+cursor = craftOutput(invCraft, null);
+check('4 planks craft a table and a different held item blocks crafting',
+  blocked && blocked.id === ITEM.STICK && blocked.count === 2 && invCraft.craft[0] !== null &&
   cursor && cursor.id === BLOCK.CRAFTING_TABLE && cursor.count === 1 &&
   invCraft.craft.every((s) => s === null),
   `cursor=${cursor && cursor.id + 'x' + cursor.count}`);
 
+const overInv = new Inventory();
+overInv.craft[0] = { id: BLOCK.PLANKS, count: 10 };
+const overOut = craftOutput(overInv, null);
+check('crafting consumes only the needed items from an over-stacked grid slot',
+  overOut && overOut.id === BLOCK.CRAFTING_TABLE && overOut.count === 1 &&
+  overInv.craft[0] && overInv.craft[0].id === BLOCK.PLANKS && overInv.craft[0].count === 6,
+  `left=${overInv.craft[0] && overInv.craft[0].count}`);
+
 const merge = applySlotClick({ id: BLOCK.DIRT, count: 60 }, { id: BLOCK.DIRT, count: 10 }, false);
 const split = applySlotClick({ id: BLOCK.DIRT, count: 10 }, null, true);
 check('slot clicks merge stacks up to 64 and right-click splits half',
-  merge.slot.count === 64 && merge.cursor.count === 6 && split.slot === null &&
-  split.cursor && split.cursor.count === 5,
-  `merge=${merge.slot.count}/${merge.cursor.count} split=${split.cursor && split.cursor.count}`);
+  merge.slot.count === 64 && merge.cursor.count === 6 &&
+  split.slot && split.slot.count === 5 && split.cursor && split.cursor.count === 5,
+  `merge=${merge.slot.count}/${merge.cursor.count} split=${split.slot && split.slot.count}/${split.cursor && split.cursor.count}`);
 
 const looseInv = new Inventory();
 for (let i = 0; i < 35; i++) looseInv.slots[i] = { id: BLOCK.STONE, count: 64 };
-looseInv.slots[35] = { id: BLOCK.STONE, count: 60 };
+looseInv.slots[35] = { id: BLOCK.DIRT, count: 60 };
 const looseLeft = returnLooseItems(looseInv, { id: BLOCK.DIRT, count: 10 });
 check('closing the inventory returns loose cursor leftovers safely',
   looseLeft === 6 && looseInv.slots[35].id === BLOCK.DIRT && looseInv.slots[35].count === 4,

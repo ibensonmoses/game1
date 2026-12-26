@@ -16,7 +16,7 @@ export const ITEM = {
 };
 
 const EXTRA_ITEMS = {
-  [ITEM.STICK]: { name: 'Stick', block: null },
+  [ITEM.STICK]: { name: 'Sticks', block: null },
 };
 
 export function itemDef(id) {
@@ -28,7 +28,7 @@ export function itemDef(id) {
 }
 
 export function itemIdForBlock(blockId) {
-  if (blockId === BLOCK.AIR) return null;
+  if (blockId === BLOCK.AIR || blockId === BLOCK.BEDROCK) return null;
   return BLOCK_DEFS[blockId] ? blockId : null;
 }
 
@@ -67,17 +67,23 @@ export function gridCounts(grid) {
 export function matchRecipe(grid) {
   const counts = gridCounts(grid);
   if (counts.size === 0) return null;
-  for (const recipe of RECIPES) {
-    const keys = Object.keys(recipe.inputs);
-    if (keys.length !== counts.size) continue;
-    let ok = true;
-    for (const key of keys) {
-      if ((counts.get(Number(key)) || 0) !== recipe.inputs[key]) {
-        ok = false;
-        break;
+  // Exact totals win first; otherwise allow surplus in the grid slot (the
+  // recipe consumes only what it needs and leaves the rest behind).
+  for (const exact of [true, false]) {
+    for (const recipe of RECIPES) {
+      const keys = Object.keys(recipe.inputs);
+      if (keys.length !== counts.size) continue;
+      let ok = true;
+      for (const key of keys) {
+        const have = counts.get(Number(key)) || 0;
+        const want = recipe.inputs[key];
+        if (exact ? have !== want : have < want) {
+          ok = false;
+          break;
+        }
       }
+      if (ok) return recipe;
     }
-    if (ok) return recipe;
   }
   return null;
 }
