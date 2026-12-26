@@ -567,7 +567,8 @@ if (village) {
     for (let i = 0; i < 3 && !killed; i++) {
       const c2 = new THREE.Vector3(zombie.position.x, zombie.position.y + 0.9, zombie.position.z);
       const d2 = c2.sub(origin);
-      const res = mobs.attack(origin, d2.normalize(), d2.length() + 1, 7);
+      const len2 = d2.length();
+      const res = mobs.attack(origin, d2.normalize(), len2 + 1, 7);
       if (res && res.killed) killed = true;
     }
     check('monsters die when health runs out and drop from the world',
