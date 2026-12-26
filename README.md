@@ -6,7 +6,11 @@ Everything (world, textures, physics) is generated in the browser — there are 
 ## Features
 
 - **Endless procedural block world** — deterministic value-noise terrain with hills, beaches, oceans, stone/dirt/sand layers and sparser oak forests.
-_placeholder_
+- **Generated villages** — roughly one village per 160×160 region: a flattened grassy clearing holding a cobblestone plaza with a roofed water well, four houses around the square (plus up to two more on the diagonals) built from planks, logs, cobblestone and bricks with doorways, open windows, stepped roofs and beds, all linked to the plaza by dirt paths. Add `?village` to the URL to start at the nearest village.
+- **Day/night cycle** — a 4-minute day (20s per in-game hour) with a HUD clock: the sun rises at 06:00 and sets at 18:00, the sky and fog shift through sunrise, day, sunset and night, block and monster colours darken with the light, and stars fade in at night. Add `?night` to start at dusk.
+- **Beds** — villages have beds; right-click a bed at night in the Overworld to sleep until morning, which clears monsters and restores health.
+- **Night monsters** — zombies, skeletons, spiders and creepers spawn on open ground around the player when night falls in the Overworld, chase and attack in melee (creepers explode), take damage from left click and despawn at dawn or when you leave the dimension.
+- **Survival health** — the player has 20 health: monsters hurt you, health regenerates after a few safe seconds, and at zero health you respawn at the spawn point.
 - **Three dimensions** — the Overworld plus the Nether (netherrack caverns, lava seas, soul sand patches, pillars, hanging glowstone and a bedrock lid) and the End (floating end-stone island over the void with obsidian pillars and a bedrock exit portal). A portal sanctuary near spawn holds a built obsidian Nether portal and a bedrock End portal; walk into a portal block to travel between worlds. Add `?nether` or `?end` to the URL to start there directly.
 - **Chunk streaming** — 16×16×48 chunks are generated and meshed incrementally around the player, with distance fog hiding the loading edge.
 - **Procedural pixel-art textures** — 22 hand-written pixel painters rendered into a single nearest-filtered atlas canvas (no image files).
