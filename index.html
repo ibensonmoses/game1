@@ -22,6 +22,12 @@
       <span>Respawning at spawn…</span>
     </div>
     <div id="toast"></div>
+    <div id="costume-view" aria-hidden="true">
+      <div class="cv-badge">
+        <span id="costume-view-label">Costume View</span>
+        <small>Press Q to exit</small>
+      </div>
+    </div>
 
     <div id="bottom">
       <div id="health"><div id="healthfill"></div></div>
@@ -62,22 +68,82 @@
     </div>
 
     <div id="overlay">
-      <div class="panel">
-        <h1>Minecraft <span>Web</span></h1>
-        <p class="sub">Voxel sandbox — explore villages, travel to the Nether and the End, and survive the monsters that roam the night.</p>
-        <ul class="keys">
-          <li><b>W A S D</b><span>Move</span></li>
-          <li><b>Space</b><span>Jump / swim up</span></li>
-          <li><b>Shift</b><span>Sprint · descend while flying</span></li>
-          <li><b>F</b><span>Toggle flying</span></li>
-          <li><b>E</b><span>Open inventory &amp; crafting</span></li>
-          <li><b>Left click</b><span>Break block / hit monster</span></li>
-          <li><b>Right click</b><span>Place block · click a bed to sleep</span></li>
-          <li><b>1 – 9 / Wheel</b><span>Select hotbar slot</span></li>
-          <li><b>Esc</b><span>Pause / close inventory</span></li>
-        </ul>
-        <button id="play" type="button">Click to play</button>
-        <p id="loading" class="loading">Generating terrain…</p>
+      <div class="panel lobby-panel">
+        <div class="lobby-head">
+          <div>
+            <h1>Minecraft <span>Web</span></h1>
+            <p class="sub">Sign in, pick a costume, then spawn into the block world.</p>
+          </div>
+          <div id="lobby-profile-chip" class="lobby-profile-chip" hidden>
+            <span class="chip-dot"></span>
+            <span>Playing as <b id="chip-name"></b></span>
+          </div>
+        </div>
+
+        <div class="lobby-grid">
+          <div class="lobby-left">
+            <section class="lobby-card">
+              <h2><span>1</span> Sign in</h2>
+              <form id="signin-form" novalidate>
+                <div class="signin-row">
+                  <input
+                    id="username-input"
+                    type="text"
+                    name="username"
+                    maxlength="16"
+                    autocomplete="nickname"
+                    spellcheck="false"
+                    placeholder="Player name"
+                    aria-label="Player name"
+                  />
+                  <button id="signin-btn" type="submit">Sign in</button>
+                </div>
+                <p id="signin-error" class="signin-error" role="alert" hidden></p>
+              </form>
+              <div id="signin-status" class="signin-status" hidden>
+                <span>Signed in as <b id="signed-in-name"></b></span>
+                <button id="signout-btn" type="button">Switch player</button>
+              </div>
+              <p class="lobby-note">Local profile — saved in this browser for your costumes and name.</p>
+            </section>
+
+            <section class="lobby-card">
+              <h2><span>2</span> Costume</h2>
+              <div id="costume-picker" class="costume-picker" role="group" aria-label="Choose a costume"></div>
+            </section>
+          </div>
+
+          <div class="lobby-right">
+            <div class="preview-frame">
+              <canvas id="avatar-preview" aria-label="Character costume preview"></canvas>
+              <div class="preview-badge"><span id="costume-preview-badge">Trailblazer</span></div>
+              <p id="preview-fallback" hidden>Costume preview is unavailable on this device.</p>
+            </div>
+            <div class="preview-caption">
+              <b id="costume-title">Trailblazer</b>
+              <span id="costume-tagline">A weathered adventurer built for long journeys.</span>
+            </div>
+            <button id="play" type="button" disabled>Sign in to play</button>
+            <p id="signin-gate" class="spawn-gate">Sign in above to unlock spawning.</p>
+            <p id="loading" class="loading">Generating terrain…</p>
+          </div>
+        </div>
+
+        <details class="controls-details">
+          <summary>Controls</summary>
+          <ul class="keys">
+            <li><b>W A S D</b><span>Move</span></li>
+            <li><b>Space</b><span>Jump / swim up</span></li>
+            <li><b>Shift</b><span>Sprint · descend while flying</span></li>
+            <li><b>F</b><span>Toggle flying</span></li>
+            <li><b>E</b><span>Open inventory &amp; crafting</span></li>
+            <li><b>Q ×3</b><span>See your costume (Costume View)</span></li>
+            <li><b>Left click</b><span>Break block / hit monster</span></li>
+            <li><b>Right click</b><span>Place block · click a bed to sleep</span></li>
+            <li><b>1 – 9 / Wheel</b><span>Select hotbar slot</span></li>
+            <li><b>Esc</b><span>Pause / close panels</span></li>
+          </ul>
+        </details>
       </div>
     </div>
 
