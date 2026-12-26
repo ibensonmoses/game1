@@ -6,6 +6,7 @@ import {
   BLOCK_DEFS,
   TILE_SIZE,
   ATLAS_COLS,
+  isSolid,
 } from './blocks.js';
 import {
   Inventory,
@@ -27,6 +28,17 @@ import { CHUNK_HEIGHT, RENDER_RADIUS, CHUNK_SIZE, DATA_RADIUS } from './constant
 import { DIMENSION_INFO, portalTarget, dimensionArrival } from './dimensions.js';
 import { DAY_CYCLE_SECONDS, isNight, clockString, skyPalette, sleepOutcome, wrapTime } from './daynight.js';
 import { MobManager, setMobAtmosphere } from './mobs.js';
+import { COSTUMES, getCostume } from './costumes.js';
+import {
+  loadProfile,
+  saveProfile,
+  clearStoredProfile,
+  validateUsername,
+  isSignedIn,
+} from './profile.js';
+import { CostumeViewTracker } from './costumeView.js';
+import { PlayerAvatar } from './avatar.js';
+import { AvatarPreview } from './avatarPreview.js';
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, camera
@@ -71,6 +83,22 @@ if (currentDimension === 'overworld' && params.has('village')) {
     player.pitch = -0.06;
   }
 }
+
+// Pre-spawn profile, costume state and the in-world player avatar.
+const getProfileStorage = () => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
+const profileStorage = getProfileStorage();
+let profile = loadProfile(profileStorage);
+const costumeTracker = new CostumeViewTracker();
+let costumeView = false;
+let gameStarted = false;
+const playerAvatar = new PlayerAvatar(scene);
+playerAvatar.setCostume(profile.costume);
 
 // ---------------------------------------------------------------------------
 // Day/night state, hostile monsters and stars
@@ -141,6 +169,154 @@ function showToast(message) {
   toastEl.classList.add('show');
   toastTimer = 3.2;
 }
+
+// ---------------------------------------------------------------------------
+// Pre-spawn lobby: sign-in, costume picker and live 3D preview
+// ---------------------------------------------------------------------------
+
+const signinFormEl = document.getElementById('signin-form');
+const usernameInputEl = document.getElementById('username-input');
+const signinErrorEl = document.getElementById('signin-error');
+const signinStatusEl = document.getElementById('signin-status');
+const signedInNameEl = document.getElementById('signed-in-name');
+const signoutBtn = document.getElementById('signout-btn');
+const costumePickerEl = document.getElementById('costume-picker');
+const costumeTitleEl = document.getElementById('costume-title');
+const costumeTaglineEl = document.getElementById('costume-tagline');
+const costumeBadgeEl = document.getElementById('costume-preview-badge');
+const previewCanvasEl = document.getElementById('avatar-preview');
+const previewFallbackEl = document.getElementById('preview-fallback');
+const signinGateEl = document.getElementById('signin-gate');
+const profileChipEl = document.getElementById('lobby-profile-chip');
+const chipNameEl = document.getElementById('chip-name');
+const costumeViewEl = document.getElementById('costume-view');
+const costumeViewLabelEl = document.getElementById('costume-view-label');
+
+let avatarPreview = null;
+let previewCostumeId = '';
+try {
+  avatarPreview = new AvatarPreview(previewCanvasEl);
+  if (!avatarPreview.ok) avatarPreview = null;
+} catch {
+  avatarPreview = null;
+}
+if (!avatarPreview) previewFallbackEl.hidden = false;
+
+function buildCostumeCards() {
+  if (!costumePickerEl) return;
+  costumePickerEl.textContent = '';
+  for (const costume of COSTUMES) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'costume-card';
+    card.dataset.costume = costume.id;
+    card.setAttribute('aria-pressed', 'false');
+
+    const swatches = document.createElement('span');
+    swatches.className = 'costume-swatches';
+    for (const color of costume.swatches) {
+      const chip = document.createElement('i');
+      chip.style.backgroundColor = color;
+      swatches.appendChild(chip);
+    }
+    const name = document.createElement('strong');
+    name.textContent = costume.name;
+    const tagline = document.createElement('small');
+    tagline.textContent = costume.tagline;
+    card.append(swatches, name, tagline);
+    card.addEventListener('click', () => selectCostume(costume.id));
+    costumePickerEl.appendChild(card);
+  }
+}
+
+function refreshCostumeUI() {
+  const costume = getCostume(profile.costume);
+  for (const card of costumePickerEl.querySelectorAll('.costume-card')) {
+    const selected = card.dataset.costume === costume.id;
+    card.classList.toggle('selected', selected);
+    card.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  }
+  costumeTitleEl.textContent = costume.name;
+  costumeTaglineEl.textContent = costume.tagline;
+  costumeBadgeEl.textContent = costume.name;
+
+  if (previewCostumeId !== costume.id) {
+    previewCostumeId = costume.id;
+    if (avatarPreview) avatarPreview.setCostume(costume.id);
+    if (playerAvatar.costumeId !== costume.id) playerAvatar.setCostume(costume.id);
+  }
+
+  if (costumeView) {
+    costumeViewLabelEl.textContent = `Costume View · ${costume.name}`;
+  }
+}
+
+function refreshAccountUI() {
+  const signed = isSignedIn(profile);
+  signinFormEl.hidden = signed;
+  signinStatusEl.hidden = !signed;
+  signedInNameEl.textContent = profile.username;
+  profileChipEl.hidden = !signed;
+  chipNameEl.textContent = profile.username;
+  signinErrorEl.hidden = true;
+  usernameInputEl.removeAttribute('aria-invalid');
+  playBtn.disabled = !signed;
+  if (signed) {
+    playBtn.textContent = gameStarted
+      ? `Resume as ${profile.username}`
+      : `Spawn as ${profile.username}`;
+    signinGateEl.hidden = true;
+  } else {
+    playBtn.textContent = 'Sign in to play';
+    signinGateEl.hidden = false;
+  }
+}
+
+function selectCostume(id) {
+  const costume = getCostume(id);
+  if (profile.costume === costume.id) return;
+  profile = { ...profile, costume: costume.id };
+  if (isSignedIn(profile)) profile = saveProfile(profileStorage, profile);
+  refreshCostumeUI();
+  showToast(`${costume.name} equipped`);
+}
+
+function signOutLocal() {
+  clearStoredProfile(profileStorage);
+  profile = { ...profile, username: '' };
+  usernameInputEl.value = '';
+  refreshAccountUI();
+  usernameInputEl.focus();
+  showToast('Signed out');
+}
+
+if (signinFormEl) {
+  signinFormEl.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const result = validateUsername(usernameInputEl.value);
+    if (!result.ok) {
+      signinErrorEl.textContent = result.error;
+      signinErrorEl.hidden = false;
+      usernameInputEl.setAttribute('aria-invalid', 'true');
+      usernameInputEl.focus();
+      return;
+    }
+    profile = saveProfile(profileStorage, { ...profile, username: result.value });
+    usernameInputEl.value = profile.username;
+    refreshAccountUI();
+    showToast(`Signed in as ${profile.username}`);
+  });
+  usernameInputEl.addEventListener('input', () => {
+    signinErrorEl.hidden = true;
+    usernameInputEl.removeAttribute('aria-invalid');
+  });
+}
+if (signoutBtn) signoutBtn.addEventListener('click', signOutLocal);
+
+if (isSignedIn(profile)) usernameInputEl.value = profile.username;
+buildCostumeCards();
+refreshAccountUI();
+refreshCostumeUI();
 
 const inventoryEl = document.getElementById('inventory');
 const invStorageEl = document.getElementById('inv-storage');
@@ -427,6 +603,7 @@ function handleInventoryClick(kind, index, rightClick, event) {
 
 function openInventory() {
   if (inventoryOpen || player.dead) return false;
+  if (costumeView) setCostumeView(false, true);
   inventoryOpen = true;
   keys.clear();
   holdLeft = false;
@@ -484,7 +661,33 @@ let holdRight = false;
 let breakTimer = 0;
 let placeTimer = 0;
 
+function setCostumeView(active, silent = false) {
+  const next = !!active;
+  if (costumeView === next) return;
+  costumeView = next;
+  if (!next) costumeTracker.close();
+  document.body.classList.toggle('costume-view', next);
+  costumeViewEl.classList.toggle('show', next);
+  costumeViewEl.setAttribute('aria-hidden', next ? 'false' : 'true');
+  costumeViewLabelEl.textContent = `Costume View · ${getCostume(profile.costume).name}`;
+  if (next) {
+    keys.clear();
+    holdLeft = false;
+    holdRight = false;
+    playerAvatar.setVisible(true);
+  } else {
+    playerAvatar.setVisible(false);
+    if (!silent && locked) showToast('First-person view');
+  }
+  camera.fov = next ? 62 : 75;
+  camera.updateProjectionMatrix();
+}
+
 function requestLock() {
+  if (!isSignedIn(profile)) {
+    usernameInputEl.focus();
+    return;
+  }
   try {
     const result = canvas.requestPointerLock();
     if (result && typeof result.catch === 'function') result.catch(() => {});
@@ -501,21 +704,29 @@ playBtn.addEventListener('click', requestLock);
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) {
+    gameStarted = true;
     overlayEl.classList.add('hidden');
+    refreshAccountUI();
   } else {
     keys.clear();
     holdLeft = false;
     holdRight = false;
+    if (costumeView) setCostumeView(false, true);
+    costumeTracker.cancelPending();
     if (!inventoryOpen) overlayEl.classList.remove('hidden');
+    refreshAccountUI();
+    if (avatarPreview) avatarPreview.resize();
   }
 });
 
 document.addEventListener('pointerlockerror', () => {
-  loadingEl.textContent = 'Pointer lock was blocked — click again to continue.';
+  loadingEl.textContent = 'Pointer lock was blocked — click Spawn again.';
   if (!inventoryOpen) overlayEl.classList.remove('hidden');
 });
 
 window.addEventListener('keydown', (e) => {
+  const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+  if (typing && e.code !== 'Escape') return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
 
   if (inventoryOpen) {
@@ -534,6 +745,22 @@ window.addEventListener('keydown', (e) => {
     if (locked && !player.dead) {
       e.preventDefault();
       openInventory();
+    }
+    return;
+  }
+
+  if (e.code === 'KeyQ') {
+    if (!e.repeat && locked && !player.dead) {
+      e.preventDefault();
+      const result = costumeTracker.press(performance.now());
+      if (result.action === 'enter') {
+        setCostumeView(true);
+      } else if (result.action === 'exit') {
+        setCostumeView(false);
+      } else {
+        const left = result.remaining;
+        showToast(`Costume View: press Q ${left} more time${left === 1 ? '' : 's'} (${result.presses}/${result.needed})`);
+      }
     }
     return;
   }
@@ -566,7 +793,7 @@ document.addEventListener('mousemove', (e) => {
     updateHeldStack();
     return;
   }
-  if (!locked) return;
+  if (!locked || costumeView) return;
   player.yaw -= e.movementX * 0.0023;
   player.pitch -= e.movementY * 0.0023;
   const limit = Math.PI / 2 - 0.01;
@@ -574,7 +801,7 @@ document.addEventListener('mousemove', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
-  if (inventoryOpen || !locked) return;
+  if (inventoryOpen || !locked || costumeView) return;
   if (e.button === 0) {
     holdLeft = true;
     doBreak();
@@ -606,6 +833,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  if (avatarPreview) avatarPreview.resize();
 });
 
 // ---------------------------------------------------------------------------
@@ -769,6 +997,7 @@ let deathTimer = 0;
 // matching arrival point.
 function travelTo(target) {
   if (!DIMENSION_INFO[target] || target === currentDimension) return false;
+  if (costumeView) setCostumeView(false, true);
   const from = currentDimension;
   currentDimension = target;
   world = worlds[target];
@@ -851,11 +1080,17 @@ function updateHud(dt) {
     const meshed = world.meshCount;
     if (meshed >= TOTAL_CHUNKS * 0.9) {
       loadingDone = true;
-      loadingEl.textContent = 'World ready — click to play';
+      loadingEl.textContent = isSignedIn(profile)
+        ? 'World ready — click Spawn to play'
+        : 'World ready — sign in above to unlock spawn';
       loadingEl.classList.add('done');
     } else {
       loadingEl.textContent = `Generating terrain… ${Math.min(100, Math.round((meshed / TOTAL_CHUNKS) * 100))}%`;
     }
+  } else if (loadingEl.classList.contains('done')) {
+    loadingEl.textContent = isSignedIn(profile)
+      ? 'World ready — click Spawn to play'
+      : 'World ready — sign in above to unlock spawn';
   }
 }
 
@@ -864,23 +1099,27 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
 
   if (locked) {
-    if (holdLeft) {
-      breakTimer -= dt;
-      if (breakTimer <= 0) {
-        doBreak();
-        breakTimer = 0.2;
+    if (!costumeView) {
+      if (holdLeft) {
+        breakTimer -= dt;
+        if (breakTimer <= 0) {
+          doBreak();
+          breakTimer = 0.2;
+        }
       }
-    }
-    if (holdRight) {
-      placeTimer -= dt;
-      if (placeTimer <= 0) {
-        doRightClick();
-        placeTimer = 0.25;
+      if (holdRight) {
+        placeTimer -= dt;
+        if (placeTimer <= 0) {
+          doRightClick();
+          placeTimer = 0.25;
+        }
       }
     }
     player.update(dt, keys);
-    checkPortals(dt);
+    if (!costumeView) checkPortals(dt);
   }
+  costumeTracker.expire(performance.now());
+  if (player.dead && costumeView) setCostumeView(false, true);
 
   // Time advances while playing (frozen at night in the Nether and End).
   if (locked && !player.dead) dayTime = wrapTime(dayTime + dt / DAY_CYCLE_SECONDS);
@@ -915,15 +1154,34 @@ function frame() {
   hurtEl.style.opacity = locked && player.hurtTime > 0 ? String(Math.min(0.6, player.hurtTime * 0.35)) : '0';
 
   world.update(player.position);
+  playerAvatar.update(dt, player);
 
-  camera.position.set(player.position.x, player.position.y + EYE_HEIGHT, player.position.z);
-  camera.rotation.y = player.yaw;
-  camera.rotation.x = player.pitch;
+  if (costumeView) {
+    const p = player.position;
+    const fX = -Math.sin(player.yaw);
+    const fZ = -Math.cos(player.yaw);
+    const sX = Math.cos(player.yaw);
+    const sZ = -Math.sin(player.yaw);
+    const camY = p.y + 1.45;
+    let dist = 2.9;
+    for (let i = 0; i < 5; i++) {
+      const cx = p.x + fX * dist + sX * 0.35;
+      const cz = p.z + fZ * dist + sZ * 0.35;
+      if (!isSolid(world.getBlock(Math.floor(cx), Math.floor(camY), Math.floor(cz)))) break;
+      dist -= 0.4;
+    }
+    camera.position.set(p.x + fX * dist + sX * 0.35, camY, p.z + fZ * dist + sZ * 0.35);
+    camera.lookAt(p.x, p.y + 1.02, p.z);
+  } else {
+    camera.position.set(player.position.x, player.position.y + EYE_HEIGHT, player.position.z);
+    camera.rotation.y = player.yaw;
+    camera.rotation.x = player.pitch;
+  }
   camera.updateMatrixWorld();
 
   applyAtmosphere();
 
-  const target = locked ? getTarget() : null;
+  const target = locked && !costumeView ? getTarget() : null;
   if (target) {
     highlight.visible = true;
     highlight.position.set(target.x + 0.5, target.y + 0.5, target.z + 0.5);
@@ -933,6 +1191,7 @@ function frame() {
   }
 
   renderer.render(scene, camera);
+  if (!locked && avatarPreview) avatarPreview.render(performance.now());
   updateHud(dt);
 }
 
@@ -974,6 +1233,37 @@ window.__voxel = {
   breakBlock: doBreak,
   placeBlock: doPlace,
   getTarget,
+  get profile() {
+    return profile;
+  },
+  get signedIn() {
+    return isSignedIn(profile);
+  },
+  get gameStarted() {
+    return gameStarted;
+  },
+  get costumeView() {
+    return costumeView;
+  },
+  get avatarCostume() {
+    return playerAvatar.costumeId;
+  },
+  get avatarVisible() {
+    return !!(playerAvatar.root && playerAvatar.root.visible);
+  },
+  selectCostume,
+  signInLocal(name) {
+    const result = validateUsername(name);
+    if (!result.ok) return result;
+    profile = saveProfile(profileStorage, { ...profile, username: result.value });
+    usernameInputEl.value = profile.username;
+    refreshAccountUI();
+    return { ok: true, value: profile.username };
+  },
+  signOutLocal() {
+    signOutLocal();
+    return true;
+  },
   inventory,
   openInventory,
   closeInventory,
