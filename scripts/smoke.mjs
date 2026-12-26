@@ -674,9 +674,10 @@ invCraft.craft[1] = { id: BLOCK.PLANKS, count: 1 };
 invCraft.craft[2] = { id: BLOCK.PLANKS, count: 1 };
 invCraft.craft[3] = { id: BLOCK.PLANKS, count: 1 };
 const blocked = craftOutput(invCraft, { id: ITEM.STICK, count: 2 });
+const gridIntact = invCraft.craft.every((s) => s && s.id === BLOCK.PLANKS && s.count === 1);
 cursor = craftOutput(invCraft, null);
 check('4 planks craft a table and a different held item blocks crafting',
-  blocked && blocked.id === ITEM.STICK && blocked.count === 2 && invCraft.craft[0] !== null &&
+  blocked && blocked.id === ITEM.STICK && blocked.count === 2 && gridIntact &&
   cursor && cursor.id === BLOCK.CRAFTING_TABLE && cursor.count === 1 &&
   invCraft.craft.every((s) => s === null),
   `cursor=${cursor && cursor.id + 'x' + cursor.count}`);
@@ -701,7 +702,7 @@ for (let i = 0; i < 35; i++) looseInv.slots[i] = { id: BLOCK.STONE, count: 64 };
 looseInv.slots[35] = { id: BLOCK.DIRT, count: 60 };
 const looseLeft = returnLooseItems(looseInv, { id: BLOCK.DIRT, count: 10 });
 check('closing the inventory returns loose cursor leftovers safely',
-  looseLeft === 6 && looseInv.slots[35].id === BLOCK.DIRT && looseInv.slots[35].count === 4,
+  looseLeft === 6 && looseInv.slots[35].id === BLOCK.DIRT && looseInv.slots[35].count === 64,
   `left=${looseLeft} slot35=${looseInv.slots[35].count}`);
 
 if (failures > 0) {
