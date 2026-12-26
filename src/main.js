@@ -4,10 +4,23 @@ import {
   createAtlas,
   BLOCK,
   BLOCK_DEFS,
-  HOTBAR_BLOCKS,
   TILE_SIZE,
   ATLAS_COLS,
 } from './blocks.js';
+import {
+  Inventory,
+  ITEM,
+  HOTBAR_SIZE,
+  STORAGE_SIZE,
+  CRAFT_GRID_SIZE,
+  RECIPES,
+  itemDef,
+  itemIdForBlock,
+  applySlotClick,
+  craftOutput,
+  gridOutput,
+  returnLooseItems,
+} from './inventory.js';
 import { World, nearestVillage, findVillage, getPortalSanctuary } from './world.js';
 import { Player, raycast, EYE_HEIGHT } from './player.js';
 import { CHUNK_HEIGHT, RENDER_RADIUS, CHUNK_SIZE, DATA_RADIUS } from './constants.js';
@@ -129,40 +142,335 @@ function showToast(message) {
   toastTimer = 3.2;
 }
 
+const inventoryEl = document.getElementById('inventory');
+const invStorageEl = document.getElementById('inv-storage');
+const invHotbarEl = document.getElementById('inv-hotbar');
+const craftGridEl = document.getElementById('craft-grid');
+const recipeListEl = document.getElementById('recipe-list');
+const invCloseBtn = document.getElementById('inv-close');
+const heldEl = document.getElementById('held-stack');
+const heldIcon = document.getElementById('held-icon');
+const heldCount = document.getElementById('held-count');
+
+const inventory = new Inventory();
 let selectedIndex = 0;
+let inventoryOpen = false;
+let cursorStack = null;
+const lastPointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 
-const slots = HOTBAR_BLOCKS.map((id, i) => {
-  const slot = document.createElement('div');
-  slot.className = 'slot';
+// Draws a block tile from the atlas or a custom pixel icon for item-only items.
+function drawItemIcon(targetCanvas, id, size = 48) {
+  const g = targetCanvas.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.clearRect(0, 0, size, size);
+  const def = itemDef(id);
+  if (!def) return;
+  if (def.block !== null && def.block !== undefined) {
+    const tile = def.tile ?? 0;
+    const tc = tile % ATLAS_COLS;
+    const tr = Math.floor(tile / ATLAS_COLS);
+    g.drawImage(atlas.canvas, tc * TILE_SIZE, tr * TILE_SIZE, TILE_SIZE, TILE_SIZE, 0, 0, size, size);
+    return;
+  }
+  if (id === ITEM.STICK) {
+    const p = size / 16;
+    for (let i = 3; i <= 12; i++) {
+      const x = Math.round(i * p - p * 0.85);
+      const y = Math.round((15 - i) * p - p * 0.85);
+      g.fillStyle = '#7a4a22';
+      g.fillRect(x, y, Math.ceil(p * 1.85), Math.ceil(p * 1.85));
+    }
+    for (let i = 4; i <= 11; i++) {
+      const x = Math.round(i * p - p * 0.65);
+      const y = Math.round((15 - i) * p - p * 0.85);
+      g.fillStyle = '#b9824a';
+      g.fillRect(x, y, Math.ceil(p * 1.05), Math.ceil(p * 1.05));
+    }
+    return;
+  }
+  g.fillStyle = '#9aa7bd';
+  g.fillRect(size * 0.22, size * 0.22, size * 0.56, size * 0.56);
+}
 
+// --- Bottom HUD hotbar (first 9 inventory slots) ---
+const hotbarSlots = [];
+for (let i = 0; i < HOTBAR_SIZE; i++) {
+  const el = document.createElement('div');
+  el.className = 'slot';
   const icon = document.createElement('canvas');
   icon.className = 'icon';
   icon.width = 48;
   icon.height = 48;
-  const g = icon.getContext('2d');
-  g.imageSmoothingEnabled = false;
-  const tile = BLOCK_DEFS[id].side;
-  const tc = tile % ATLAS_COLS;
-  const tr = Math.floor(tile / ATLAS_COLS);
-  g.drawImage(atlas.canvas, tc * TILE_SIZE, tr * TILE_SIZE, TILE_SIZE, TILE_SIZE, 0, 0, 48, 48);
-
-  const num = document.createElement('span');
-  num.textContent = String(i + 1);
-  slot.append(icon, num);
-  slot.addEventListener('click', (e) => {
+  icon.hidden = true;
+  const count = document.createElement('span');
+  count.className = 'count';
+  count.hidden = true;
+  const key = document.createElement('span');
+  key.className = 'key';
+  key.textContent = String(i + 1);
+  el.append(icon, count, key);
+  el.addEventListener('click', (e) => {
     e.stopPropagation();
     selectSlot(i);
   });
-  hotbarEl.append(slot);
-  return slot;
-});
+  hotbarEl.append(el);
+  hotbarSlots.push({ el, icon, count });
+}
+
+// --- Inventory panel slots ---
+function makeInvSlot(kind, index, keyLabel) {
+  const el = document.createElement('div');
+  el.className = 'slot inv-slot';
+  el.dataset.kind = kind;
+  el.dataset.index = String(index);
+  const icon = document.createElement('canvas');
+  icon.className = 'icon';
+  icon.width = 48;
+  icon.height = 48;
+  icon.hidden = true;
+  const count = document.createElement('span');
+  count.className = 'count';
+  count.hidden = true;
+  el.append(icon, count);
+  if (keyLabel) {
+    const key = document.createElement('span');
+    key.className = 'key';
+    key.textContent = keyLabel;
+    el.append(key);
+  }
+  el.addEventListener('mousedown', (ev) => {
+    if (!inventoryOpen) return;
+    if (ev.button !== 0 && ev.button !== 2) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    handleInventoryClick(kind, index, ev.button === 2, ev);
+  });
+  return { el, icon, count };
+}
+
+const invStorageSlots = [];
+for (let i = 0; i < STORAGE_SIZE; i++) {
+  const entry = makeInvSlot('storage', i);
+  invStorageEl.append(entry.el);
+  invStorageSlots.push(entry);
+}
+
+const invHotbarSlots = [];
+for (let i = 0; i < HOTBAR_SIZE; i++) {
+  const entry = makeInvSlot('hotbar', i, String(i + 1));
+  invHotbarEl.append(entry.el);
+  invHotbarSlots.push(entry);
+}
+
+const craftSlots = [];
+for (let i = 0; i < CRAFT_GRID_SIZE; i++) {
+  const entry = makeInvSlot('craft', i);
+  craftGridEl.append(entry.el);
+  craftSlots.push(entry);
+}
+
+const outputSlot = makeInvSlot('output', 0);
+outputSlot.el.id = 'craft-output';
+outputSlot.el.classList.add('craft-output');
+const outputPlaceholder = document.getElementById('craft-output');
+if (outputPlaceholder) outputPlaceholder.replaceWith(outputSlot.el);
+
+function buildRecipeList() {
+  recipeListEl.innerHTML = '';
+  for (const recipe of RECIPES) {
+    const li = document.createElement('li');
+    li.dataset.recipe = recipe.id;
+    li.setAttribute('aria-label', recipe.label);
+    for (const [idText, needed] of Object.entries(recipe.inputs)) {
+      const side = document.createElement('span');
+      side.className = 'recipe-side';
+      const c = document.createElement('canvas');
+      c.width = 24;
+      c.height = 24;
+      drawItemIcon(c, Number(idText), 24);
+      side.append(c);
+      if (needed > 1) {
+        const b = document.createElement('b');
+        b.textContent = `×${needed}`;
+        side.append(b);
+      }
+      li.append(side);
+    }
+    const arrow = document.createElement('span');
+    arrow.className = 'recipe-arrow';
+    arrow.textContent = '→';
+    li.append(arrow);
+    const outSide = document.createElement('span');
+    outSide.className = 'recipe-side';
+    const oc = document.createElement('canvas');
+    oc.width = 24;
+    oc.height = 24;
+    drawItemIcon(oc, recipe.output.id, 24);
+    outSide.append(oc);
+    if (recipe.output.count > 1) {
+      const b = document.createElement('b');
+      b.textContent = `×${recipe.output.count}`;
+      outSide.append(b);
+    }
+    li.append(outSide);
+    const label = document.createElement('span');
+    label.className = 'recipe-label';
+    label.textContent = recipe.label;
+    li.append(label);
+    recipeListEl.append(li);
+  }
+}
+buildRecipeList();
+
+function renderSlot(entry, stack) {
+  if (!stack || stack.count <= 0) {
+    entry.icon.hidden = true;
+    entry.count.hidden = true;
+    entry.count.textContent = '';
+    entry.el.title = '';
+    entry.el.setAttribute('aria-label', 'Empty');
+    return;
+  }
+  const def = itemDef(stack.id);
+  drawItemIcon(entry.icon, stack.id, 48);
+  entry.icon.hidden = false;
+  entry.count.textContent = String(stack.count);
+  entry.count.hidden = stack.count <= 1;
+  const name = def ? def.name : `Item ${stack.id}`;
+  entry.el.title = `${name} ×${stack.count}`;
+  entry.el.setAttribute('aria-label', `${name} ${stack.count}`);
+}
+
+function updateHeldStack() {
+  if (!cursorStack) {
+    heldEl.classList.remove('show');
+    heldEl.setAttribute('aria-hidden', 'true');
+    return;
+  }
+  heldEl.classList.add('show');
+  heldEl.setAttribute('aria-hidden', 'false');
+  drawItemIcon(heldIcon, cursorStack.id, 48);
+  heldCount.textContent = String(cursorStack.count);
+  heldCount.hidden = cursorStack.count <= 1;
+  heldEl.style.left = `${lastPointer.x}px`;
+  heldEl.style.top = `${lastPointer.y}px`;
+}
+
+function renderInventory() {
+  for (let i = 0; i < invStorageSlots.length; i++) {
+    renderSlot(invStorageSlots[i], inventory.slots[HOTBAR_SIZE + i]);
+  }
+  for (let i = 0; i < invHotbarSlots.length; i++) {
+    const entry = invHotbarSlots[i];
+    renderSlot(entry, inventory.slots[i]);
+    entry.el.classList.toggle('selected', i === selectedIndex);
+  }
+  for (let i = 0; i < craftSlots.length; i++) {
+    renderSlot(craftSlots[i], inventory.craft[i]);
+  }
+  const out = gridOutput(inventory.craft);
+  renderSlot(outputSlot, out);
+  outputSlot.el.classList.toggle('ready', !!out);
+  if (out) {
+    const def = itemDef(out.id);
+    const name = def ? def.name : 'item';
+    outputSlot.el.title = `Craft ${name} ×${out.count}`;
+    outputSlot.el.setAttribute('aria-label', `Craft ${name} ${out.count}`);
+  } else {
+    outputSlot.el.title = '2×2 crafting output';
+    outputSlot.el.setAttribute('aria-label', 'Crafting output empty');
+  }
+  updateHeldStack();
+}
+
+function refreshHotbar() {
+  for (let i = 0; i < hotbarSlots.length; i++) {
+    const entry = hotbarSlots[i];
+    renderSlot(entry, inventory.slots[i]);
+    entry.el.classList.toggle('selected', i === selectedIndex);
+  }
+  const stack = inventory.slots[selectedIndex];
+  const def = stack && itemDef(stack.id);
+  blockNameEl.textContent = def ? def.name : 'Empty';
+  if (inventoryOpen) renderInventory();
+}
 
 function selectSlot(index) {
-  const total = HOTBAR_BLOCKS.length;
-  selectedIndex = ((index % total) + total) % total;
-  slots.forEach((slot, i) => slot.classList.toggle('selected', i === selectedIndex));
-  blockNameEl.textContent = BLOCK_DEFS[HOTBAR_BLOCKS[selectedIndex]].name;
+  selectedIndex = ((index % HOTBAR_SIZE) + HOTBAR_SIZE) % HOTBAR_SIZE;
+  refreshHotbar();
 }
+
+function handleInventoryClick(kind, index, rightClick, event) {
+  if (event) {
+    lastPointer.x = event.clientX;
+    lastPointer.y = event.clientY;
+  }
+  if (kind === 'storage') {
+    const i = HOTBAR_SIZE + index;
+    const res = applySlotClick(inventory.slots[i], cursorStack, rightClick);
+    inventory.slots[i] = res.slot;
+    cursorStack = res.cursor;
+  } else if (kind === 'hotbar') {
+    const res = applySlotClick(inventory.slots[index], cursorStack, rightClick);
+    inventory.slots[index] = res.slot;
+    cursorStack = res.cursor;
+  } else if (kind === 'craft') {
+    const res = applySlotClick(inventory.craft[index], cursorStack, rightClick);
+    inventory.craft[index] = res.slot;
+    cursorStack = res.cursor;
+  } else if (kind === 'output') {
+    cursorStack = craftOutput(inventory, cursorStack);
+  }
+  refreshHotbar();
+  updateHeldStack();
+}
+
+function openInventory() {
+  if (inventoryOpen || player.dead) return false;
+  inventoryOpen = true;
+  keys.clear();
+  holdLeft = false;
+  holdRight = false;
+  locked = false;
+  overlayEl.classList.add('hidden');
+  inventoryEl.classList.remove('hidden');
+  inventoryEl.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('inventory-open');
+  if (document.pointerLockElement) {
+    try {
+      document.exitPointerLock();
+    } catch {
+      /* ignore */
+    }
+  }
+  lastPointer.x = window.innerWidth / 2;
+  lastPointer.y = window.innerHeight / 2;
+  refreshHotbar();
+  updateHeldStack();
+  return true;
+}
+
+function closeInventory(relock = true) {
+  if (!inventoryOpen) return false;
+  const leftover = returnLooseItems(inventory, cursorStack);
+  cursorStack = null;
+  inventoryOpen = false;
+  inventoryEl.classList.add('hidden');
+  inventoryEl.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('inventory-open');
+  heldEl.classList.remove('show');
+  refreshHotbar();
+  if (leftover > 0) showToast('Inventory full — some crafting items were left behind');
+  if (relock) {
+    overlayEl.classList.add('hidden');
+    requestLock();
+  } else if (document.pointerLockElement !== canvas) {
+    overlayEl.classList.remove('hidden');
+  }
+  return true;
+}
+
+invCloseBtn.addEventListener('click', () => closeInventory(true));
 selectSlot(0);
 
 // ---------------------------------------------------------------------------
@@ -186,26 +494,50 @@ function requestLock() {
 }
 
 canvas.addEventListener('click', () => {
-  if (!locked) requestLock();
+  if (!locked && !inventoryOpen) requestLock();
 });
 playBtn.addEventListener('click', requestLock);
 
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
-  overlayEl.classList.toggle('hidden', locked);
-  if (!locked) {
+  if (locked) {
+    overlayEl.classList.add('hidden');
+  } else {
     keys.clear();
     holdLeft = false;
     holdRight = false;
+    if (!inventoryOpen) overlayEl.classList.remove('hidden');
   }
 });
 
 document.addEventListener('pointerlockerror', () => {
   loadingEl.textContent = 'Pointer lock was blocked — click again to continue.';
+  if (!inventoryOpen) overlayEl.classList.remove('hidden');
 });
 
 window.addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+
+  if (inventoryOpen) {
+    if (e.repeat) return;
+    if (e.code === 'KeyE') {
+      e.preventDefault();
+      closeInventory(true);
+    } else if (e.code === 'Escape') {
+      e.preventDefault();
+      closeInventory(false);
+    }
+    return;
+  }
+
+  if (!e.repeat && e.code === 'KeyE') {
+    if (locked && !player.dead) {
+      e.preventDefault();
+      openInventory();
+    }
+    return;
+  }
+
   keys.add(e.code);
   if (e.repeat) return;
 
@@ -216,8 +548,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code.startsWith('Digit')) {
     const n = Number(e.code.slice(5));
-    if (n === 0) selectSlot(9);
-    else if (n >= 1 && n <= 9) selectSlot(n - 1);
+    if (n >= 1 && n <= 9) selectSlot(n - 1);
   }
 });
 
@@ -229,6 +560,12 @@ window.addEventListener('blur', () => {
 });
 
 document.addEventListener('mousemove', (e) => {
+  if (inventoryOpen) {
+    lastPointer.x = e.clientX;
+    lastPointer.y = e.clientY;
+    updateHeldStack();
+    return;
+  }
   if (!locked) return;
   player.yaw -= e.movementX * 0.0023;
   player.pitch -= e.movementY * 0.0023;
@@ -237,7 +574,7 @@ document.addEventListener('mousemove', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
-  if (!locked) return;
+  if (inventoryOpen || !locked) return;
   if (e.button === 0) {
     holdLeft = true;
     doBreak();
@@ -304,7 +641,15 @@ function doBreak() {
   }
   if (!target) return false;
   if (target.id === BLOCK.BEDROCK) return false;
-  return world.setBlock(target.x, target.y, target.z, BLOCK.AIR);
+  const pickup = itemIdForBlock(target.id);
+  if (pickup !== null && !inventory.canAdd(pickup, 1)) {
+    showToast('Inventory full');
+    return false;
+  }
+  if (!world.setBlock(target.x, target.y, target.z, BLOCK.AIR)) return false;
+  if (pickup !== null) inventory.add(pickup, 1);
+  refreshHotbar();
+  return true;
 }
 
 function trySleep() {
@@ -328,6 +673,10 @@ function doRightClick() {
 }
 
 function doPlace() {
+  const stack = inventory.slots[selectedIndex];
+  if (!stack) return false;
+  const def = itemDef(stack.id);
+  if (!def || def.block === null || def.block === undefined) return false;
   const target = getTarget();
   if (!target) return false;
   const x = target.x + target.nx;
@@ -345,7 +694,10 @@ function doPlace() {
     y + 1 > p.y && y < p.y + 1.8;
   if (overlaps) return false;
 
-  return world.setBlock(x, y, z, HOTBAR_BLOCKS[selectedIndex]);
+  if (!world.setBlock(x, y, z, def.block)) return false;
+  inventory.takeSlot(selectedIndex, 1);
+  refreshHotbar();
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -622,8 +974,30 @@ window.__voxel = {
   breakBlock: doBreak,
   placeBlock: doPlace,
   getTarget,
+  inventory,
+  openInventory,
+  closeInventory,
+  give: (id, count = 1) => {
+    const left = inventory.add(id, count);
+    refreshHotbar();
+    return left;
+  },
+  get inventoryOpen() {
+    return inventoryOpen;
+  },
+  get heldStack() {
+    return cursorStack;
+  },
   get selectedBlock() {
-    return { index: selectedIndex, id: HOTBAR_BLOCKS[selectedIndex], name: BLOCK_DEFS[HOTBAR_BLOCKS[selectedIndex]].name };
+    const stack = inventory.slots[selectedIndex];
+    const def = stack && itemDef(stack.id);
+    return {
+      index: selectedIndex,
+      id: def ? def.id : null,
+      name: def ? def.name : 'Empty',
+      count: stack ? stack.count : 0,
+      block: def ? def.block : null,
+    };
   },
   get locked() {
     return locked;

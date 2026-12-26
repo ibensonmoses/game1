@@ -25,8 +25,40 @@
 
     <div id="bottom">
       <div id="health"><div id="healthfill"></div></div>
-      <div id="blockname">Grass Block</div>
+      <div id="blockname">Empty</div>
       <div id="hotbar"></div>
+    </div>
+
+    <div id="inventory" class="hidden" aria-hidden="true">
+      <div class="inv-panel" role="dialog" aria-modal="true" aria-label="Inventory and 2 by 2 crafting">
+        <div class="inv-head">
+          <h2>Inventory</h2>
+          <span class="inv-hint">Left click moves stacks · right click splits · E closes</span>
+          <button id="inv-close" type="button">Close (E)</button>
+        </div>
+        <div class="inv-craft">
+          <div class="craft-left">
+            <h3>Crafting <span>2×2 grid</span></h3>
+            <div class="craft-row">
+              <div id="craft-grid" class="craft-grid"></div>
+              <span class="craft-arrow">→</span>
+              <div id="craft-output"></div>
+            </div>
+          </div>
+          <div class="recipe-book">
+            <h3>Recipes</h3>
+            <ul id="recipe-list" class="recipe-list"></ul>
+          </div>
+        </div>
+        <h3>Storage <span>27 slots</span></h3>
+        <div id="inv-storage" class="inv-grid"></div>
+        <h3>Hotbar <span>9 slots</span></h3>
+        <div id="inv-hotbar" class="inv-grid inv-hotbar-grid"></div>
+      </div>
+    </div>
+    <div id="held-stack" class="held-stack" aria-hidden="true">
+      <canvas id="held-icon" width="48" height="48"></canvas>
+      <span id="held-count" class="count"></span>
     </div>
 
     <div id="overlay">
@@ -38,10 +70,11 @@
           <li><b>Space</b><span>Jump / swim up</span></li>
           <li><b>Shift</b><span>Sprint · descend while flying</span></li>
           <li><b>F</b><span>Toggle flying</span></li>
+          <li><b>E</b><span>Open inventory &amp; crafting</span></li>
           <li><b>Left click</b><span>Break block / hit monster</span></li>
           <li><b>Right click</b><span>Place block · click a bed to sleep</span></li>
-          <li><b>1 – 0 / Wheel</b><span>Select block</span></li>
-          <li><b>Esc</b><span>Pause</span></li>
+          <li><b>1 – 9 / Wheel</b><span>Select hotbar slot</span></li>
+          <li><b>Esc</b><span>Pause / close inventory</span></li>
         </ul>
         <button id="play" type="button">Click to play</button>
         <p id="loading" class="loading">Generating terrain…</p>
