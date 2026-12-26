@@ -13,9 +13,9 @@ Everything (world, textures, physics) is generated in the browser — there are 
 - **Survival health** — the player has 20 health: monsters hurt you, health regenerates after a few safe seconds, and at zero health you respawn at the spawn point.
 - **Three dimensions** — the Overworld plus the Nether (netherrack caverns, lava seas, soul sand patches, pillars, hanging glowstone and a bedrock lid) and the End (floating end-stone island over the void with obsidian pillars and a bedrock exit portal). A portal sanctuary near spawn holds a built obsidian Nether portal and a bedrock End portal; walk into a portal block to travel between worlds. Add `?nether` or `?end` to the URL to start there directly.
 - **Chunk streaming** — 16×16×48 chunks are generated and meshed incrementally around the player, with distance fog hiding the loading edge.
-- **Procedural pixel-art textures** — 22 hand-written pixel painters rendered into a single nearest-filtered atlas canvas (no image files).
+- **Procedural pixel-art textures** — 24 hand-written pixel painters rendered into a single nearest-filtered atlas canvas (no image files).
 - **First-person controls** — pointer-lock mouse look, walking, sprinting, jumping, swimming and creative flight.
-- **Block editing** — break blocks by holding left click, place blocks with right click against a voxel DDA raycast + block highlight; a 10-slot hotbar (keys 1–9 and 0, or mouse wheel) selects the block.
+- **Inventory and 2×2 crafting** — press `E` to open a 36-slot inventory (9-slot hotbar + 27-slot storage) that unlocks the mouse cursor, and press `E` (or Close) to lock it back. Broken blocks become stackable items (max 64) in the hotbar; place blocks from the selected stack with right click. The panel has a 2×2 crafting grid with starter recipes: 1 Wood Log → 4 Planks, 4 Planks → 1 Crafting Table, 2 Planks → 4 Sticks. Left click moves stacks, right click splits halves.
 - **Health HUD** — a health bar above the hotbar, red damage flash and a death/respawn overlay.
 - **Voxel collision** — AABB player collides against solid blocks axis by axis.
 
@@ -29,8 +29,9 @@ Everything (world, textures, physics) is generated in the browser — there are 
 | `F` | Toggle flying |
 | Left click | Break block / attack a monster (hold to repeat) |
 | Right click | Place block (hold to repeat) / click a bed to sleep |
-| `1`–`9`, `0` / Wheel | Select hotbar block |
-| `Esc` | Pause (releases mouse) |
+| `E` | Open / close inventory & crafting (unlocks / relocks cursor) |
+| `1`–`9` / Wheel | Select hotbar slot |
+| `Esc` | Close inventory or pause (releases mouse) |
 
 ## Scripts
 
@@ -52,6 +53,7 @@ src/world.js        terrain height, trees, villages, portal sanctuary, chunk str
 src/dimensions.js   Nether/End terrain generators, portal travel rules, sky/fog palettes
 src/daynight.js     day/night clock, lighting, sky palette and sleep rules
 src/mobs.js         hostile monster types, spawning, AI, combat and meshes
+src/inventory.js    stackable inventory model, slot clicks and 2x2 crafting recipes
 src/player.js       player physics, AABB collision, voxel raycast, health and respawn
 src/noise.js        deterministic value noise / fbm
 src/constants.js    shared chunk and world constants
@@ -61,5 +63,5 @@ server.js           static file server for dist/ on 0.0.0.0:$PORT
 
 ## Blocks
 
-Hotbar blocks: Grass, Dirt, Stone, Cobblestone, Sand, Oak Planks, Oak Log, Leaves, Bricks, Bed.
+Pickups from breaking blocks are stored as inventory items and placed from the 9-slot hotbar (Grass, Dirt, Stone, Cobblestone, Sand, Oak Planks, Oak Log, Leaves, Bricks, Bed, Crafting Table, plus dimension blocks). The 27-slot storage holds overflow; items include Sticks crafted from planks.
 The world also contains water (swimmable), dirt paths (village roads), unbreakable bedrock, village house beds, and dimension blocks: netherrack, soul sand, lava (swimmable slowly, damaging tint), glowstone, obsidian, portal, end stone and end portal. Walking into a portal block travels to the matching dimension.

@@ -4,7 +4,21 @@
 import * as THREE from 'three';
 import { World, terrainHeight, nearestVillage, findVillage, getPortalSanctuary, TREE_DENSITY, VILLAGE_RADIUS } from '../src/world.js';
 import { Player, raycast, EYE_HEIGHT } from '../src/player.js';
-import { BLOCK, BLOCK_DEFS, HOTBAR_BLOCKS, isSolid } from '../src/blocks.js';
+import { BLOCK, BLOCK_DEFS, isSolid } from '../src/blocks.js';
+import {
+  Inventory,
+  ITEM,
+  MAX_STACK,
+  HOTBAR_SIZE,
+  STORAGE_SIZE,
+  RECIPES,
+  itemDef,
+  itemIdForBlock,
+  applySlotClick,
+  craftOutput,
+  gridOutput,
+  returnLooseItems,
+} from '../src/inventory.js';
 import { DAY_CYCLE_SECONDS, MORNING_TIME, clockString, isNight, lightLevel, skyPalette, sleepOutcome, wrapTime } from '../src/daynight.js';
 import { MobManager, MOB_TYPES, HOSTILE_TYPES } from '../src/mobs.js';
 import { CHUNK_HEIGHT, CHUNK_SIZE, WATER_LEVEL } from '../src/constants.js';
@@ -462,10 +476,9 @@ check('sleep is only allowed in the Overworld at night',
   !isNight(MORNING_TIME));
 
 // --- 11. Beds -----------------------------------------------------------------
-check('bed block is defined, solid and on the 10-slot hotbar',
-  !!BLOCK_DEFS[BLOCK.BED] && BLOCK_DEFS[BLOCK.BED].name === 'Bed' && isSolid(BLOCK.BED) &&
-  HOTBAR_BLOCKS.includes(BLOCK.BED) && HOTBAR_BLOCKS.length === 10,
-  `hotbar=${HOTBAR_BLOCKS.length} name=${BLOCK_DEFS[BLOCK.BED] && BLOCK_DEFS[BLOCK.BED].name}`);
+check('bed block is defined and solid',
+  !!BLOCK_DEFS[BLOCK.BED] && BLOCK_DEFS[BLOCK.BED].name === 'Bed' && isSolid(BLOCK.BED),
+  `name=${BLOCK_DEFS[BLOCK.BED] && BLOCK_DEFS[BLOCK.BED].name}`);
 if (village) {
   const { cx, cz, base } = village;
   let beds = 0;
@@ -606,6 +619,80 @@ hp.respawnAtSpawn();
 check('respawn restores full health at the spawn point',
   hp.health === hp.maxHealth && !hp.dead && hp.position.distanceTo(spawn) < 1,
   `health=${hp.health} dist=${hp.position.distanceTo(spawn).toFixed(2)}`);
+
+// --- 13. Inventory and 2x2 crafting ---------------------------------------------
+check('crafting table block is defined and solid',
+  !!BLOCK_DEFS[BLOCK.CRAFTING_TABLE] && BLOCK_DEFS[BLOCK.CRAFTING_TABLE].name === 'Crafting Table' &&
+  isSolid(BLOCK.CRAFTING_TABLE) && BLOCK_DEFS[BLOCK.CRAFTING_TABLE].top !== undefined,
+  `name=${BLOCK_DEFS[BLOCK.CRAFTING_TABLE] && BLOCK_DEFS[BLOCK.CRAFTING_TABLE].name}`);
+
+check('inventory has 9 hotbar + 27 storage slots and 64 max stack',
+  HOTBAR_SIZE === 9 && STORAGE_SIZE === 27 && MAX_STACK === 64 &&
+  new Inventory().slots.length === 36 && itemDef(ITEM.STICK).name === 'Sticks',
+  `slots=${new Inventory().slots.length} max=${MAX_STACK}`);
+
+const invStack = new Inventory();
+const leftOver = invStack.add(BLOCK.LOG, 70);
+check('block pickups stack to 64 and overflow to the next slot',
+  leftOver === 0 && invStack.slots[0].id === BLOCK.LOG && invStack.slots[0].count === 64 &&
+  invStack.slots[1].id === BLOCK.LOG && invStack.slots[1].count === 6 &&
+  itemIdForBlock(BLOCK.LOG) === BLOCK.LOG && itemIdForBlock(BLOCK.BEDROCK) === null,
+  `slot0=${invStack.slots[0].count} slot1=${invStack.slots[1].count}`);
+
+check('starter recipes are defined: log->4 planks, 4 planks->table, 2 planks->4 sticks',
+  RECIPES.length === 3 &&
+  RECIPES.some((r) => r.inputs[BLOCK.LOG] === 1 && r.output.id === BLOCK.PLANKS && r.output.count === 4) &&
+  RECIPES.some((r) => r.inputs[BLOCK.PLANKS] === 4 && r.output.id === BLOCK.CRAFTING_TABLE && r.output.count === 1) &&
+  RECIPES.some((r) => r.inputs[BLOCK.PLANKS] === 2 && r.output.id === ITEM.STICK && r.output.count === 4),
+  `recipes=${RECIPES.length}`);
+
+const logGrid = [{ id: BLOCK.LOG, count: 1 }, null, null, null];
+const outLog = gridOutput(logGrid);
+const plankGrid = [
+  { id: BLOCK.PLANKS, count: 1 }, { id: BLOCK.PLANKS, count: 1 },
+  { id: BLOCK.PLANKS, count: 1 }, { id: BLOCK.PLANKS, count: 1 },
+];
+const outTable = gridOutput(plankGrid);
+const stickGrid = [{ id: BLOCK.PLANKS, count: 1 }, { id: BLOCK.PLANKS, count: 1 }, null, null];
+const outSticks = gridOutput(stickGrid);
+check('2x2 crafting grid matches the three shapeless starter recipes',
+  outLog && outLog.id === BLOCK.PLANKS && outLog.count === 4 &&
+  outTable && outTable.id === BLOCK.CRAFTING_TABLE && outTable.count === 1 &&
+  outSticks && outSticks.id === ITEM.STICK && outSticks.count === 4 &&
+  gridOutput([null, null, null, null]) === null,
+  `log=${outLog && outLog.id + 'x' + outLog.count} table=${outTable && outTable.id + 'x' + outTable.count} sticks=${outSticks && outSticks.id + 'x' + outSticks.count}`);
+
+const invCraft = new Inventory();
+invCraft.craft[0] = { id: BLOCK.LOG, count: 1 };
+let cursor = craftOutput(invCraft, null);
+check('taking the crafting output consumes ingredients into the cursor',
+  cursor && cursor.id === BLOCK.PLANKS && cursor.count === 4 &&
+  invCraft.craft.every((s) => s === null),
+  `cursor=${cursor && cursor.id + 'x' + cursor.count}`);
+invCraft.craft[0] = { id: BLOCK.PLANKS, count: 1 };
+invCraft.craft[1] = { id: BLOCK.PLANKS, count: 1 };
+invCraft.craft[2] = { id: BLOCK.PLANKS, count: 1 };
+invCraft.craft[3] = { id: BLOCK.PLANKS, count: 1 };
+cursor = craftOutput(invCraft, { id: ITEM.STICK, count: 2 });
+check('crafting a table keeps other carried items on the cursor',
+  cursor && cursor.id === BLOCK.CRAFTING_TABLE && cursor.count === 1 &&
+  invCraft.craft.every((s) => s === null),
+  `cursor=${cursor && cursor.id + 'x' + cursor.count}`);
+
+const merge = applySlotClick({ id: BLOCK.DIRT, count: 60 }, { id: BLOCK.DIRT, count: 10 }, false);
+const split = applySlotClick({ id: BLOCK.DIRT, count: 10 }, null, true);
+check('slot clicks merge stacks up to 64 and right-click splits half',
+  merge.slot.count === 64 && merge.cursor.count === 6 && split.slot === null &&
+  split.cursor && split.cursor.count === 5,
+  `merge=${merge.slot.count}/${merge.cursor.count} split=${split.cursor && split.cursor.count}`);
+
+const looseInv = new Inventory();
+for (let i = 0; i < 35; i++) looseInv.slots[i] = { id: BLOCK.STONE, count: 64 };
+looseInv.slots[35] = { id: BLOCK.STONE, count: 60 };
+const looseLeft = returnLooseItems(looseInv, { id: BLOCK.DIRT, count: 10 });
+check('closing the inventory returns loose cursor leftovers safely',
+  looseLeft === 6 && looseInv.slots[35].id === BLOCK.DIRT && looseInv.slots[35].count === 4,
+  `left=${looseLeft} slot35=${looseInv.slots[35].count}`);
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed.`);
